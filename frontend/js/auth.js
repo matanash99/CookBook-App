@@ -21,6 +21,31 @@ export function setupAuth() {
             greetingElement.innerHTML = `שלום, ${username}${adminBadge}`;
         }
         
+        if (isAdmin) {
+            const desktopLinks = document.querySelector('.desktop-links');
+            if (desktopLinks && !document.getElementById('nav-admin-link')) {
+                const adminLink = document.createElement('a');
+                adminLink.id = 'nav-admin-link';
+                adminLink.href = '/views/admin.html';
+                adminLink.innerText = 'ניהול מערכת';
+                adminLink.style.color = 'var(--color-accent)';
+                desktopLinks.appendChild(adminLink);
+            }
+            
+            const mobileNav = document.querySelector('.mobile-bottom-nav');
+            if (mobileNav && !document.getElementById('mobile-admin-link')) {
+                const mobileLink = document.createElement('a');
+                mobileLink.id = 'mobile-admin-link';
+                mobileLink.href = '/views/admin.html';
+                mobileLink.className = 'nav-item';
+                mobileLink.innerHTML = `
+                    <span class="material-symbols-outlined icon" style="color: var(--color-accent)">admin_panel_settings</span>
+                    <span style="color: var(--color-accent)">ניהול</span>
+                `;
+                mobileNav.appendChild(mobileLink);
+            }
+        }
+        
         if (logoutBtn) {
             logoutBtn.id = 'logout-btn'; 
             logoutBtn.innerText = 'התנתק';

@@ -258,7 +258,7 @@ def get_saved_recipes(db: Session = Depends(get_db), current_user: User = Depend
     ]
 
 
-from sqlalchemy import desc
+from sqlalchemy import desc, asc
 
 # Increment View Count
 @app.post("/api/recipes/{recipe_id}/view")
@@ -287,6 +287,82 @@ class CacheControlMiddleware(BaseHTTPMiddleware):
         return response
 
 app.add_middleware(CacheControlMiddleware)
+
+# --- ADMIN DASHBOARD ---
+def get_admin_user(current_user: User = Depends(get_current_user)):
+    if not current_user.is_admin:
+        raise HTTPException(status_code=403, detail="Admin privileges required")
+    return current_user
+
+@app.get("/api/admin/recipes")
+def get_admin_recipes(
+    skip: int = 0, limit: int = 50, 
+    search: Optional[str] = None, 
+    category: Optional[str] = None, 
+    sort_by: str = "created_at",
+    order: str = "desc",
+    db: Session = Depends(get_db), 
+    admin_user: User = Depends(get_admin_user)
+):
+    query = db.query(Recipe)
+    
+    if search:
+        query = query.filter(Recipe.title.ilike(f"%{search}%"))
+    if category and category != "all":
+        query = query.filter(Recipe.category == category)
+        
+    if sort_by == "views":
+        query = query.order_by(desc(Recipe.views) if order == "desc" else asc(Recipe.views))
+    elif sort_by == "title":
+        query = query.order_by(desc(Recipe.title) if order == "desc" else asc(Recipe.title))
+    else:
+        query = query.order_by(desc(Recipe.created_at) if order == "desc" else asc(Recipe.created_at))
+        
+    total = query.count()
+    recipes = query.offset(skip).limit(limit).all()
+    
+    return {
+        "total": total,
+        "recipes": [
+            {
+                "id": r.id,
+                "title": r.title,
+                "category": r.category,
+                "views": r.views,
+                "owner": r.owner.username if r.owner else "Unknown",
+                "created_at": r.created_at
+            } for r in recipes
+        ]
+    }
+
+@app.get("/api/admin/users")
+def get_admin_users(db: Session = Depends(get_db), admin_user: User = Depends(get_admin_user)):
+    users = db.query(User).all()
+    return [
+        {
+            "id": u.id,
+            "username": u.username,
+            "is_admin": u.is_admin,
+            "recipe_count": len(u.recipes)
+        } for u in users
+    ]
+
+@app.delete("/api/admin/users/{user_id}")
+def delete_user(user_id: int, db: Session = Depends(get_db), admin_user: User = Depends(get_admin_user)):
+    user = db.query(User).filter(User.id == user_id).first()
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+    if user.is_admin:
+        raise HTTPException(status_code=403, detail="Cannot delete an admin user")
+    
+    recipes = db.query(Recipe).filter(Recipe.owner_id == user_id).all()
+    for r in recipes:
+        db.delete(r)
+    
+    db.delete(user)
+    db.commit()
+    return {"message": "User and their recipes deleted successfully"}
+
 
 # --- SERVE FRONTEND ---
 # 1. Get the directory where main.py lives (the backend folder)

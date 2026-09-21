@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ניהול מערכת</title>
+    <link rel="stylesheet" href="../style.css">
+    <link rel="preload" href="../assets/fonts/DanaYad.woff" as="font" type="font/woff" crossorigin="anonymous">
+    <link rel="stylesheet" href="../binder.css">
+    <link rel="manifest" href="../manifest.json">
+    <meta name="theme-color" content="#2c3e50">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@24,400,0,0" />
+    <style>
+        .admin-tabs { display: flex; gap: 10px; margin-bottom: 20px; border-bottom: 2px solid var(--color-secondary); padding-bottom: 10px; }
+        .admin-tab { background: transparent; border: none; font-size: 1.2rem; font-weight: 700; color: var(--color-dark); opacity: 0.5; padding: 10px 20px; cursor: pointer; transition: opacity 0.2s; border-radius: 4px 4px 0 0; }
+        .admin-tab.active { opacity: 1; border-bottom: 3px solid var(--color-accent); margin-bottom: -12px; }
+        .admin-panel { display: none; }
+        .admin-panel.active { display: block; }
+        
+        .admin-filters { display: flex; gap: 10px; margin-bottom: 20px; flex-wrap: wrap; }
+        .admin-filters input, .admin-filters select { padding: 8px; border-radius: 4px; border: 1px solid #ccc; font-family: var(--font-sans); }
+        .admin-filters input { flex: 1; min-width: 200px; }
+        
+        table { width: 100%; border-collapse: collapse; margin-bottom: 20px; background: white; box-shadow: 0 2px 10px rgba(0,0,0,0.05); }
+        th, td { text-align: right; padding: 12px; border-bottom: 1px solid #eee; }
+        th { background: var(--color-secondary); font-weight: 700; color: var(--color-dark); }
+        tr:hover { background: #f9f9f9; }
+        
+        .action-btn { padding: 4px 10px; font-size: 0.85rem; border-radius: 4px; width: auto; margin-right: 5px; }
+        .btn-danger { background: var(--color-accent); border-color: var(--color-accent); color: white; }
+        .btn-danger:hover { background: darkred; border-color: darkred; }
+        .btn-view { background: #2980b9; border-color: #2980b9; color: white; }
+        
+        .pagination { display: flex; gap: 10px; align-items: center; justify-content: center; }
+        .pagination button { width: auto; padding: 6px 16px; background: var(--color-secondary); color: var(--color-dark); border: 1px solid #ccc; }
+        .pagination button:disabled { opacity: 0.5; cursor: not-allowed; }
+    </style>
+</head>
+
+<body>
+    <nav class="top-nav">
+        <div class="desktop-links">
+            <a href="index.html">ראשי</a>
+            <a href="upload.html">העלאה</a>
+            <a href="my-recipes.html">המתכונים שלי</a>
+        </div>
+        <div class="user-controls">
+            <span class="user-greeting">שלום</span>
+            <a href="#" class="logout-btn">התנתק</a>
+        </div>
+    </nav>
+
+    <main id="admin-main" style="max-width: 1000px;">
+        <h1 style="text-align: right; margin-bottom: 30px;">ניהול מערכת</h1>
+        
+        <div class="admin-tabs">
+            <button class="admin-tab active" data-target="recipes-panel">ניהול מתכונים</button>
+            <button class="admin-tab" data-target="users-panel">ניהול משתמשים</button>
+        </div>
+
+        <!-- RECIPES PANEL -->
+        <div id="recipes-panel" class="admin-panel active">
+            <div class="admin-filters">
+                <input type="text" id="admin-search" placeholder="חיפוש מתכון (שם)...">
+                <select id="admin-category">
+                    <option value="all">כל הקטגוריות</option>
+                    <!-- Filled dynamically -->
+                </select>
+                <select id="admin-sort">
+                    <option value="created_at">תאריך יצירה</option>
+                    <option value="views">פופולריות (צפיות)</option>
+                    <option value="title">שם (א-ת)</option>
+                </select>
+            </div>
+            
+            <div style="overflow-x: auto;">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>ID</th>
+                            <th>שם המתכון</th>
+                            <th>קטגוריה</th>
+                            <th>צפיות</th>
+                            <th>מעלה</th>
+                            <th>פעולות</th>
+                        </tr>
+                    </thead>
+                    <tbody id="admin-recipes-tbody">
+                        <tr><td colspan="6" style="text-align:center;">טוען מתכונים...</td></tr>
+                    </tbody>
+                </table>
+            </div>
+            
+            <div class="pagination">
+                <button id="prev-page-btn" disabled>הקודם</button>
+                <span id="page-info">עמוד 1</span>
+                <button id="next-page-btn">הבא</button>
+            </div>
+        </div>
+
+        <!-- USERS PANEL -->
+        <div id="users-panel" class="admin-panel">
+            <div style="overflow-x: auto;">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>ID</th>
+                            <th>שם משתמש</th>
+                            <th>סטטוס</th>
+                            <th>מתכונים שהועלו</th>
+                            <th>פעולות</th>
+                        </tr>
+                    </thead>
+                    <tbody id="admin-users-tbody">
+                        <tr><td colspan="5" style="text-align:center;">טוען משתמשים...</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+        
+    </main>
+
+    <nav class="mobile-bottom-nav">
+        <a href="index.html" class="nav-item">
+            <span class="material-symbols-outlined icon">home</span>
+            <span>ראשי</span>
+        </a>
+        <a href="upload.html" class="nav-item">
+            <span class="material-symbols-outlined icon">upload</span>
+            <span>העלאה</span>
+        </a>
+        <a href="my-recipes.html" class="nav-item">
+            <span class="material-symbols-outlined icon">menu_book_2</span>
+            <span>שלי</span>
+        </a>
+    </nav>
+        
+    <script type="module" src="../js/main.js"></script>
+</body>
+</html>

@@ -5,6 +5,7 @@ import { loadSingleRecipe, loadEditRecipePage } from './recipe.js';
 import { loadCategoriesPage, loadMyRecipesPage, loadTop10Page, loadRecentPage } from './lists.js';
 import { setupSearch } from './search.js';
 import { initLibrary } from './book.js';
+import { setupAdminDashboard } from './admin.js';
 
 document.addEventListener('DOMContentLoaded', () => {
     // 1. Authentication Check & Top Nav Setup
@@ -43,5 +44,9 @@ document.addEventListener('DOMContentLoaded', () => {
     
     if (document.getElementById('recent-page-list')) {
         loadRecentPage();
+    }
+    
+    if (document.getElementById('admin-main')) {
+        setupAdminDashboard();
     }
 });
