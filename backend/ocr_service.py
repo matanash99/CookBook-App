@@ -43,7 +43,7 @@ def process_recipe_image(image_bytes: bytes) -> dict:
         if "429" in error_msg or "quota" in error_msg.lower():
             raise HTTPException(
                 status_code=429, 
-                detail="הגעת למכסה היומית של סריקות (20). נסה שוב מחר או החלף מפתח API ב-AI Studio."
+                detail="עומס רגעי בשירות הסריקה או הגעה למכסת הבטיחות. נסה שוב בעוד מספר שניות."
             )
             
         # NEW: If Google's servers choke (502 or 503)

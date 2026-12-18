@@ -19,3 +19,51 @@ export function createRecipeCard(recipe, currentUserId) {
     `;
     return card;
 }
+
+export function appendIngredientRow(container, item = '', amount = '') {
+    const row = document.createElement('div');
+    row.className = 'ingredient-row';
+
+    const itemInput = document.createElement('input');
+    itemInput.type = 'text';
+    itemInput.className = 'ing-item';
+    itemInput.required = true;
+    itemInput.placeholder = 'מצרך';
+    itemInput.value = item;
+
+    const amountInput = document.createElement('input');
+    amountInput.type = 'text';
+    amountInput.className = 'ing-amount';
+    amountInput.required = true;
+    amountInput.placeholder = 'כמות';
+    amountInput.value = amount;
+
+    const removeBtn = document.createElement('button');
+    removeBtn.type = 'button';
+    removeBtn.className = 'remove-btn';
+    removeBtn.textContent = 'X';
+    removeBtn.onclick = () => row.remove();
+
+    row.append(itemInput, amountInput, removeBtn);
+    container.appendChild(row);
+}
+
+export function appendInstructionRow(container, text = '') {
+    const row = document.createElement('div');
+    row.className = 'instruction-row';
+
+    const textarea = document.createElement('textarea');
+    textarea.className = 'inst-text';
+    textarea.required = true;
+    textarea.placeholder = 'תאר את שלב ההכנה...';
+    textarea.value = text;
+
+    const removeBtn = document.createElement('button');
+    removeBtn.type = 'button';
+    removeBtn.className = 'remove-btn';
+    removeBtn.textContent = 'מחק שלב';
+    removeBtn.onclick = () => row.remove();
+
+    row.append(textarea, removeBtn);
+    container.appendChild(row);
+}

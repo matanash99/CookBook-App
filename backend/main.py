@@ -1,4 +1,4 @@
-from fastapi import FastAPI, Depends, UploadFile, File, HTTPException, status
+from fastapi import FastAPI, Depends, UploadFile, File, HTTPException, status, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.orm import Session
@@ -24,6 +24,13 @@ app.add_middleware(
     allow_headers=["*"],
     expose_headers=["*"], # Forces the phone to see all server responses
 )
+
+@app.middleware("http")
+async def revalidate_frontend_assets(request: Request, call_next):
+    response = await call_next(request)
+    if request.url.path.endswith((".js", ".css", ".html")):
+        response.headers["Cache-Control"] = "no-cache"
+    return response
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/login")
 
@@ -106,11 +113,15 @@ def login(user: UserCreate, db: Session = Depends(get_db)):
     }
 
 @app.post("/api/upload-scan")
-def upload_and_scan(file: UploadFile = File(...)):
+def upload_and_scan(file: UploadFile = File(...), current_user: User = Depends(get_current_user)):
     try:
         image_bytes = file.file.read()
+        if len(image_bytes) > 10 * 1024 * 1024:
+            raise HTTPException(status_code=413, detail="הקובץ גדול מדי לסריקה")
         scanned_data = process_recipe_image(image_bytes)
         return scanned_data
+    except HTTPException:
+        raise
     except Exception as e:
         error_msg = str(e)
         print(f"CRITICAL SCAN ERROR: {error_msg}")
@@ -119,7 +130,7 @@ def upload_and_scan(file: UploadFile = File(...)):
         if "429" in error_msg or "quota" in error_msg.lower():
             raise HTTPException(
                 status_code=429, 
-                detail="הגעת למכסה היומית של סריקות (20). נסה שוב מחר או החלף מפתח API."
+                detail="עומס רגעי בשירות הסריקה או הגעה למכסת הבטיחות. נסה שוב בעוד מספר שניות."
             )
         
         raise HTTPException(status_code=500, detail="שגיאה פנימית בסריקה")

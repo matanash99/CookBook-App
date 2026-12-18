@@ -40,25 +40,13 @@
             <h1 style="color: var(--primary-color);">סריקת מתכון חדש</h1>
             <p>העלה תמונה של מתכון (בכתב יד או מודפס) והבינה המלאכותית שלנו תמיר אותו לטקסט דיגיטלי.</p>
             
-            <div id="upload-section" class="upload-container">
-                <input type="file" id="recipe-image" accept="image/*" style="display: none;">
-    
-                <label for="recipe-image" id="recipe-image-label" style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; width: 100%; height: 140px; border: 2px dashed var(--primary-color, #3498db); border-radius: 12px; cursor: pointer; background-color: rgba(52, 152, 219, 0.05); margin-bottom: 20px; transition: all 0.2s ease;">
-                    <span class="material-symbols-outlined" style="font-size: 42px; color: var(--primary-color, #3498db);">add_a_photo</span>
-                    <span id="file-name-display" style="font-weight: bold; color: var(--text-color, #2c3e50);">צלם מתכון או בחר מגלריה</span>
-                </label>
-                
-                <button id="scan-btn" style="display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%;">
-                    <span>סרוק מתכון בעזרת AI</span>
-                    <span class="material-symbols-outlined">memory</span>
-                </button>
+            <div class="upload-container">
+                <div id="initial-scanner"></div>
                 
                 <button id="manual-entry-btn" style="display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; margin-top: 10px;">
                     <span>הזנה ידנית ללא סריקה</span>
                     <span class="material-symbols-outlined">edit_note</span>
                 </button>
-                
-                <p id="loading-msg" style="display: none;">סורק ומפענח...</p>
             </div>
             
             
@@ -92,11 +80,7 @@
                 <input type="file" id="dish-image-upload" accept="image/*" style="width: 100%; max-width: 300px;">
             </div>
 
-            <div style="margin-bottom: 20px; text-align: center;">
-                <input type="file" id="append-scan-upload" accept="image/*" style="display: none;">
-                <button type="button" id="append-scan-btn" style="background: #7f8c8d; font-size: 1rem; padding: 12px 20px;">המשך סריקה מתמונה נוספת</button>
-                <p id="append-loading-msg" style="display: none; color: #2980b9; margin-top: 10px; font-weight: bold;">סורק חלק נוסף...</p>
-            </div>
+            <div id="append-scanner" class="append-scanner-container"></div>
 
             <button id="save-recipe-btn" style="background: #27ae60; margin-top: 20px; font-size: 1.1rem; padding: 15px;">שמור מתכון</button>
         </section>

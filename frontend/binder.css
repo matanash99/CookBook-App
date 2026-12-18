@@ -1,73 +1,328 @@
 /* =========================================
-   Virtual Binder Library
+   3D Virtual Bookcase Library
    ========================================= */
 .library-subtitle {
     text-align: right;
-    color: #666;
-    margin-bottom: 40px;
-    font-size: 1.2rem;
+    color: #5c5146;
+    margin-bottom: 24px;
+    font-size: 1.15rem;
 }
 
-.binder-grid {
+/* Outer Walnut Cabinet */
+.bookcase-cabinet {
+    --spine-w: 50px;
+    --book-h: 252px;
+    --book-d: 170px;
+    --book-gap: 8px;
+    --pull-z: 108px;
+
+    position: relative;
+    border-radius: 8px;
+    padding: 18px 18px 22px;
+    background:
+        linear-gradient(90deg, #3b2313 0%, #53321c 4%, #432715 96%, #2f1b0e 100%);
+    box-shadow:
+        0 20px 45px rgba(20, 12, 6, 0.32),
+        inset 0 2px 2px rgba(255, 225, 185, 0.2),
+        inset 0 -4px 10px rgba(0, 0, 0, 0.55);
+    border: 1px solid #2b180c;
+}
+
+/* Subtle top crown molding bar */
+.bookcase-cabinet::before {
+    content: '';
+    display: block;
+    height: 10px;
+    margin: -18px -18px 14px;
+    border-radius: 7px 7px 0 0;
+    background: linear-gradient(180deg, #6a4126 0%, #4a2c18 55%, #2a170b 100%);
+    box-shadow: 0 3px 6px rgba(0, 0, 0, 0.35);
+}
+
+/* Empty state note inside top shelf alcove */
+.bookcase-empty {
+    color: #f5ead9;
+    text-align: center;
+    width: 100%;
+    align-self: center;
+    padding: 20px;
+    font-size: 1.15rem;
+    opacity: 0.88;
+}
+
+/* Individual Shelf Alcove Tier */
+.bookshelf-tier {
+    position: relative;
+    z-index: 1;
+    margin-bottom: 18px;
+}
+
+.bookshelf-tier:last-child {
+    margin-bottom: 0;
+}
+
+.bookshelf-tier.has-pulled-book {
+    z-index: 25;
+}
+
+/* Recessed Alcove Interior (Back Wall + Warm Library Lamp Glow) */
+.shelf-alcove {
+    position: relative;
+    padding: 34px 24px 0;
+    border-radius: 3px 3px 0 0;
+    background:
+        /* Warm overhead gallery spotlight */
+        radial-gradient(ellipse 75% 65% at 50% 4%, rgba(255, 223, 168, 0.23) 0%, rgba(255, 200, 130, 0.05) 55%, transparent 80%),
+        /* Deep interior top & side alcove shadows */
+        linear-gradient(180deg, rgba(8, 4, 2, 0.78) 0%, rgba(15, 8, 4, 0.22) 18%, rgba(15, 8, 4, 0.15) 82%, rgba(8, 4, 2, 0.65) 100%),
+        linear-gradient(90deg, rgba(8, 4, 2, 0.7) 0%, transparent 7%, transparent 93%, rgba(8, 4, 2, 0.7) 100%),
+        /* Vertical wood-slat tongue-and-groove paneling */
+        repeating-linear-gradient(
+            90deg,
+            #2c190e 0px,
+            #331d10 38px,
+            #29170c 76px,
+            #1c0f07 78px
+        );
+    box-shadow:
+        inset 0 14px 24px rgba(0, 0, 0, 0.65),
+        inset 12px 0 18px rgba(0, 0, 0, 0.5),
+        inset -12px 0 18px rgba(0, 0, 0, 0.5);
+}
+
+/* 3D Perspective Stage per Shelf */
+.shelf-stage {
+    perspective: 1100px;
+    perspective-origin: 50% 38%;
+    position: relative;
+    z-index: 3;
+}
+
+.shelf-books-row {
     display: flex;
-    flex-wrap: wrap; 
-    gap: 15px; 
-    padding: 20px 20px 0 20px;
+    flex-direction: row; /* RTL: first book on right */
     align-items: flex-end;
-    background: repeating-linear-gradient(
-        to bottom,
-        transparent,
-        transparent 280px, /* height of book + padding */
-        #8B5A2B 280px,
-        #6B4226 295px
-    );
-    min-height: 300px;
+    justify-content: flex-start;
+    gap: var(--book-gap);
+    min-height: calc(var(--book-h) + 8px);
+    transform-style: preserve-3d;
+    position: relative;
+    padding-bottom: 1px;
 }
 
-/* The Book Wrapper - static footprint */
-.book-wrapper {
-    width: 50px; 
-    height: 260px;
+/* 3D Wooden Shelf Plank (Top Depth Plane + Front Beveled Lip) */
+.shelf-plank {
+    position: relative;
+    z-index: 2;
+    margin: 0 -6px;
+}
+
+.shelf-plank-top {
+    height: 16px;
+    background:
+        linear-gradient(180deg, #2a170c 0%, #5c3820 35%, #75492b 100%);
+    transform: perspective(300px) rotateX(28deg);
+    transform-origin: bottom center;
+    box-shadow: inset 0 5px 9px rgba(0, 0, 0, 0.55);
+    border-radius: 2px 2px 0 0;
+}
+
+.shelf-plank-front {
+    height: 20px;
+    background:
+        linear-gradient(180deg, #8b5834 0%, #6a4023 30%, #4b2c17 88%, #2e1a0d 100%);
+    border-top: 1px solid rgba(255, 224, 185, 0.28);
+    border-radius: 0 0 3px 3px;
+    box-shadow:
+        0 10px 18px rgba(0, 0, 0, 0.55),
+        inset 0 -2px 4px rgba(0, 0, 0, 0.45);
+    position: relative;
+}
+
+/* Subtle brass inlay strip along shelf front */
+.shelf-plank-front::after {
+    content: '';
+    position: absolute;
+    left: 16px;
+    right: 16px;
+    top: 50%;
+    height: 2px;
+    transform: translateY(-50%);
+    background: linear-gradient(90deg, transparent, rgba(218, 178, 108, 0.45) 15%, rgba(244, 214, 152, 0.6) 50%, rgba(218, 178, 108, 0.45) 85%, transparent);
+    pointer-events: none;
+}
+
+/* Sleek Brass L-Bookend on partially filled shelves */
+.shelf-bookend {
+    width: 18px;
+    height: 110px;
     position: relative;
     flex-shrink: 0;
-    margin-bottom: 20px; 
+    align-self: flex-end;
+    margin-right: 4px;
+    pointer-events: none;
+    opacity: 0.88;
 }
 
-/* The actual physical book that expands */
-.book-inner {
-    width: 50px;
-    height: 100%;
+.shelf-bookend::before {
+    content: '';
     position: absolute;
-    top: 0;
-    right: 0; /* Anchor to right edge so it expands left */
-    display: flex;
-    flex-direction: row; /* RTL default: Spine on right */
-    border-radius: 4px 8px 8px 4px;
-    box-shadow: -3px 0 6px rgba(0,0,0,0.4) inset, -2px 2px 5px rgba(0,0,0,0.2);
-    transition: width 0.4s cubic-bezier(0.25, 0.8, 0.25, 1), transform 0.4s cubic-bezier(0.25, 0.8, 0.25, 1), box-shadow 0.4s;
-    cursor: pointer;
-    overflow: hidden;
-    z-index: 1;
-}
-
-.book-wrapper:hover .book-inner {
-    width: 220px;
-    transform: translateY(-20px);
-    box-shadow: -5px 15px 25px rgba(0,0,0,0.4);
-    z-index: 10;
-}
-
-.book-spine {
-    width: 50px;
+    bottom: 0;
+    right: 0;
+    width: 7px;
     height: 100%;
+    border-radius: 3px 3px 0 0;
+    background: linear-gradient(180deg, #cfa65d 0%, #8f6b2e 55%, #594017 100%);
+    box-shadow: -3px 2px 6px rgba(0, 0, 0, 0.45);
+}
+
+.shelf-bookend::after {
+    content: '';
+    position: absolute;
+    bottom: 0;
+    right: 0;
+    width: 24px;
+    height: 5px;
+    border-radius: 2px;
+    background: linear-gradient(90deg, #a8823d, #6e5120);
+}
+
+/* =========================================
+   3D Multi-Face Hardcover Recipe Book
+   ========================================= */
+.book-slot {
+    width: var(--spine-w);
+    height: var(--book-item-h, var(--book-h));
+    position: relative;
     flex-shrink: 0;
+    transform-style: preserve-3d;
+    cursor: pointer;
+    outline: none;
+    -webkit-tap-highlight-color: transparent;
+}
+
+/* Static invisible anchor pad so shifting .book-3d on hover never loses mouse hit-target */
+.book-slot::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    transform: translateZ(1px);
+}
+
+.book-face-cover,
+.book-face-back,
+.book-face-top,
+.book-face-pages {
+    pointer-events: none;
+}
+
+.book-slot.is-pulled .book-face-cover {
+    pointer-events: auto;
+}
+
+.book-3d {
+    --pull-x: 52px;
+    width: 100%;
+    height: 100%;
+    position: relative;
+    transform-style: preserve-3d;
+    transform-origin: right center 0;
+    transform: translate3d(0, 0, 0) rotateY(0deg) rotateX(0deg);
+    transition: transform 0.52s cubic-bezier(0.22, 1, 0.36, 1);
+    will-change: transform;
+}
+
+.book-slot.is-pulled .book-3d,
+.book-slot:focus-visible .book-3d {
+    transform:
+        translate3d(var(--pull-x), -12px, var(--pull-z))
+        rotateY(62deg)
+        rotateX(3deg);
+}
+
+/* Dynamic cast shadow under the book on the shelf */
+.book-shelf-shadow {
+    position: absolute;
+    bottom: -3px;
+    right: -4px;
+    width: calc(var(--spine-w) + 8px);
+    height: 14px;
+    background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.65) 0%, transparent 72%);
+    transform: rotateX(85deg) translateZ(-2px);
+    transition: transform 0.52s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.4s ease, width 0.52s cubic-bezier(0.22, 1, 0.36, 1);
+    pointer-events: none;
+}
+
+.book-slot.is-pulled .book-shelf-shadow {
+    width: calc(var(--book-d) * 0.95);
+    transform: translate3d(calc(var(--pull-x) - 35px), 16px, calc(var(--pull-z) * 0.65)) rotateX(85deg);
+    opacity: 0.85;
+}
+
+.book-face {
+    position: absolute;
+    box-sizing: border-box;
+    backface-visibility: hidden;
+    -webkit-backface-visibility: hidden;
+}
+
+/* 1. SPINE FACE (faces +Z at rest) */
+.book-face-spine {
+    width: var(--spine-w);
+    height: 100%;
+    top: 0;
+    left: 0;
+    transform: translateZ(0);
+    border-radius: 3px;
+    background-color: var(--book-color, #2c3e50);
+    /* Cylindrical spine curvature + subtle woven cloth grain */
+    background-image:
+        linear-gradient(
+            90deg,
+            rgba(0, 0, 0, 0.38) 0%,
+            rgba(255, 255, 255, 0.14) 22%,
+            rgba(255, 255, 255, 0.05) 52%,
+            rgba(0, 0, 0, 0.18) 84%,
+            rgba(0, 0, 0, 0.44) 100%
+        ),
+        repeating-linear-gradient(
+            0deg,
+            rgba(255, 255, 255, 0.025) 0px,
+            rgba(255, 255, 255, 0.025) 1px,
+            transparent 1px,
+            transparent 3px
+        );
+    box-shadow:
+        inset 0 2px 3px rgba(255, 255, 255, 0.18),
+        inset 0 -4px 8px rgba(0, 0, 0, 0.45);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: space-between;
+    padding: 16px 4px 14px;
+    overflow: hidden;
+}
+
+/* Gold foil spine ribs (top & bottom) */
+.book-face-spine::before,
+.book-face-spine::after {
+    content: '';
+    width: 82%;
+    height: 5px;
+    flex-shrink: 0;
+    border-top: 1.5px solid rgba(245, 217, 150, 0.78);
+    border-bottom: 1px solid rgba(214, 175, 95, 0.55);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+}
+
+.spine-title-wrap {
+    flex: 1;
+    width: 100%;
+    position: relative;
     display: flex;
     align-items: center;
     justify-content: center;
-    background: rgba(0,0,0,0.15); /* Darken spine for depth */
-    border-right: 2px solid rgba(255,255,255,0.2);
-    position: relative;
-    box-shadow: inset 4px 0 8px rgba(0,0,0,0.2);
+    overflow: hidden;
 }
 
 .spine-text {
@@ -76,69 +331,277 @@
     left: 50%;
     transform: translate(-50%, -50%) rotate(-90deg);
     font-family: var(--font-serif);
-    font-size: 1.4rem;
-    color: white;
+    font-size: 1.32rem;
+    font-weight: 700;
+    color: #fbf5e6;
     white-space: nowrap;
-    text-shadow: 0 1px 3px rgba(0,0,0,0.5);
-    width: 240px; 
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.7);
+    max-width: 165px;
     text-align: center;
     overflow: hidden;
     text-overflow: ellipsis;
+    letter-spacing: 1px;
 }
 
-.book-cover {
-    width: 170px;
+.spine-count-badge {
+    font-family: 'Heebo', sans-serif;
+    -webkit-text-stroke: 0;
+    letter-spacing: 0;
+    font-size: 0.72rem;
+    font-weight: 700;
+    color: #f6e3ba;
+    background: rgba(0, 0, 0, 0.28);
+    border: 1px solid rgba(243, 215, 148, 0.45);
+    border-radius: 999px;
+    min-width: 22px;
+    height: 22px;
+    padding: 0 5px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin-bottom: 4px;
+    box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.35);
+}
+
+/* 2. FRONT COVER FACE (Hebrew RTL: hinged at right edge of cover = spine x:0, faces -X at rest) */
+.book-face-cover {
+    width: var(--book-d);
     height: 100%;
-    flex-shrink: 0;
+    top: 0;
+    left: calc(-1 * var(--book-d));
+    transform-origin: right center;
+    transform: rotateY(-90deg);
+    background-color: var(--book-color, #2c3e50);
+    background-image:
+        /* Hardcover hinge groove along right spine edge */
+        linear-gradient(
+            270deg,
+            rgba(0, 0, 0, 0.4) 0px,
+            rgba(255, 255, 255, 0.14) 5px,
+            rgba(0, 0, 0, 0.32) 9px,
+            rgba(255, 255, 255, 0.07) 12px,
+            transparent 22px
+        ),
+        linear-gradient(145deg, rgba(255, 255, 255, 0.1) 0%, transparent 48%, rgba(0, 0, 0, 0.32) 100%);
+    border-radius: 4px 2px 2px 4px;
+    box-shadow:
+        inset 0 0 0 1px rgba(255, 255, 255, 0.12),
+        inset 3px 0 8px rgba(0, 0, 0, 0.25);
+    padding: 12px 15px 12px 11px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    align-items: center;
+    overflow: hidden;
+}
+
+/* Solid shaded book-cloth veil while tucked on the shelf so cover photo/label edges
+   never peek through gaps at rest, lifting immediately as the book pulls out */
+.book-face-cover::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: 5;
+    border-radius: inherit;
+    background-color: var(--book-color, #2c3e50);
+    background-image: linear-gradient(
+        90deg,
+        rgba(0, 0, 0, 0.76) 0%,
+        rgba(0, 0, 0, 0.45) 100%
+    );
+    opacity: 1;
+    pointer-events: none;
+    transition: opacity 0.18s ease-in 0.24s;
+}
+
+.book-slot.is-pulled .book-face-cover::after,
+.book-slot:focus-visible .book-face-cover::after {
+    opacity: 0;
+    transition: opacity 0.1s ease-out 0s;
+}
+
+/* Gold embossed inner frame on front cover */
+.book-cover-frame {
+    width: 100%;
+    height: 100%;
+    border: 1px solid rgba(243, 215, 148, 0.42);
+    border-radius: 3px;
+    padding: 8px;
+    box-sizing: border-box;
     display: flex;
     flex-direction: column;
     align-items: center;
-    justify-content: center;
-    padding: 15px;
-    box-sizing: border-box;
-    position: relative;
+    justify-content: space-between;
+    gap: 6px;
+    background: rgba(0, 0, 0, 0.08);
 }
 
+/* Framed Category Photo Miniature */
+.book-cover-art {
+    width: 100%;
+    height: 82px;
+    border-radius: 2px;
+    overflow: hidden;
+    position: relative;
+    border: 1px solid rgba(243, 215, 148, 0.5);
+    box-shadow: 0 3px 8px rgba(0, 0, 0, 0.32);
+    background: rgba(0, 0, 0, 0.25);
+    flex-shrink: 0;
+}
 
+.book-cover-art img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+    filter: contrast(1.03) saturate(1.05);
+}
+
+/* Warm Antique Parchment Bookplate */
 .binder-label {
     box-sizing: border-box;
-    background: #fbf8ef; /* Warm parchment / antique bookplate paper */
-    color: #2b231d;      /* Classic archival ink */
-    padding: 10px 8px;
-    width: 82%;
+    background: #fbf8ef;
+    color: #2b231d;
+    padding: 7px 6px;
+    width: 100%;
     border: 1px solid #b8a68d;
-    outline: 1px solid #b8a68d;
-    outline-offset: -4px;
-    box-shadow: 0 4px 10px rgba(0, 0, 0, 0.15), inset 0 0 12px rgba(184, 166, 141, 0.25);
+    outline: 1px solid #cbbba2;
+    outline-offset: -3px;
+    box-shadow: 0 3px 8px rgba(0, 0, 0, 0.24), inset 0 0 10px rgba(184, 166, 141, 0.22);
     font-family: var(--font-serif);
     font-weight: 700;
-    -webkit-text-stroke: 0.5px currentColor;
-    font-size: 1.25rem;
-    line-height: 1.25;
-    position: relative;
-    z-index: 3;
+    -webkit-text-stroke: 0.45px currentColor;
+    font-size: 1.15rem;
+    line-height: 1.15;
     border-radius: 2px;
     text-align: center;
-    margin: 0 auto;
 }
 
-.binder-count {
-    box-sizing: border-box;
-    color: #2b231d;
-    font-size: 0.85rem;
-    margin-top: 12px;
-    font-family: var(--font-serif);
+.binder-label-count {
+    display: block;
+    margin-top: 3px;
+    font-family: 'Heebo', sans-serif;
+    -webkit-text-stroke: 0;
+    letter-spacing: 0;
+    font-size: 0.72rem;
     font-weight: 600;
-    -webkit-text-stroke: 0.3px currentColor;
-    z-index: 3;
-    background: rgba(251, 248, 239, 0.85);
-    padding: 3px 12px;
-    border-radius: 12px;
-    border: 1px solid rgba(184, 166, 141, 0.6);
-    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.1);
-    text-align: center;
-    margin-left: auto;
-    margin-right: auto;
+    color: #6d5c4d;
+}
+
+/* Tactile "Open Binder" CTA pill on front cover */
+.book-open-cta {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    width: 100%;
+    padding: 4px 8px;
+    box-sizing: border-box;
+    border-radius: 999px;
+    background: rgba(251, 248, 239, 0.92);
+    color: #2b231d;
+    font-family: 'Heebo', sans-serif;
+    -webkit-text-stroke: 0;
+    letter-spacing: 0;
+    font-size: 0.74rem;
+    font-weight: 700;
+    border: 1px solid rgba(218, 182, 112, 0.75);
+    box-shadow: 0 2px 5px rgba(0, 0, 0, 0.25);
+    transition: background 0.2s ease, color 0.2s ease;
+}
+
+.book-slot.is-pulled .book-open-cta:hover {
+    background: var(--color-accent);
+    color: #ffffff;
+    border-color: var(--color-accent);
+}
+
+/* 3. BACK COVER BOARD (faces +X at rest) */
+.book-face-back {
+    width: var(--book-d);
+    height: 100%;
+    top: 0;
+    left: var(--spine-w);
+    transform-origin: left center;
+    transform: rotateY(90deg);
+    background-color: var(--book-color, #2c3e50);
+    background-image: linear-gradient(180deg, rgba(0, 0, 0, 0.25), rgba(0, 0, 0, 0.5));
+    border-radius: 2px 4px 4px 2px;
+}
+
+/* 4. TOP PAPER PAGE-BLOCK (tucked 4px inside boards, faces UP -Y) */
+.book-face-top {
+    width: calc(var(--spine-w) - 6px);
+    height: calc(var(--book-d) - 5px);
+    left: 3px;
+    top: calc(4px - (var(--book-d) - 5px));
+    transform-origin: center bottom;
+    transform: rotateX(90deg);
+    background:
+        linear-gradient(180deg, rgba(0, 0, 0, 0.18) 0%, transparent 15%, rgba(0, 0, 0, 0.08) 100%),
+        repeating-linear-gradient(
+            90deg,
+            #f8f3e6 0px,
+            #f8f3e6 2px,
+            #dfd7c5 2px,
+            #dfd7c5 3px
+        );
+    box-shadow: inset 0 0 4px rgba(0, 0, 0, 0.2);
+}
+
+/* 5. FORE-EDGE PAPER PAGE-BLOCK (back edge of pages) */
+.book-face-pages {
+    width: calc(var(--spine-w) - 6px);
+    height: calc(100% - 8px);
+    left: 3px;
+    top: 4px;
+    transform: translateZ(calc(-1 * var(--book-d) + 4px)) rotateY(180deg);
+    background:
+        repeating-linear-gradient(
+            90deg,
+            #f6f0e1 0px,
+            #f6f0e1 2px,
+            #ddd4c0 2px,
+            #ddd4c0 3px
+        );
+}
+
+/* Mobile Responsive Bookcase Tuning */
+@media (max-width: 768px) {
+    .bookcase-cabinet {
+        --spine-w: 44px;
+        --book-h: 224px;
+        --book-d: 150px;
+        --book-gap: 6px;
+        --pull-z: 96px;
+        padding: 14px 10px 18px;
+    }
+
+    .bookcase-cabinet::before {
+        margin: -14px -10px 10px;
+    }
+
+    .shelf-alcove {
+        padding: 26px 14px 0;
+    }
+
+    .spine-text {
+        font-size: 1.18rem;
+        max-width: 142px;
+    }
+
+    .book-face-cover {
+        padding: 10px 12px 10px 9px;
+    }
+
+    .book-cover-art {
+        height: 68px;
+    }
+
+    .binder-label {
+        font-size: 1.02rem;
+        padding: 5px 4px;
+    }
 }
 
 /* =========================================
