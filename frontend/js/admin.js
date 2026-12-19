@@ -208,7 +208,7 @@ async function loadAdminUsers() {
                 ? 'Google + סיסמה'
                 : (u.auth_provider === 'google' ? 'Google' : 'סיסמה');
             const joinDate = u.created_at
-                ? ` · הוצטרף ${new Date(u.created_at).toLocaleDateString('he-IL')}`
+                ? ` · הצטרף ${new Date(u.created_at).toLocaleDateString('he-IL')}`
                 : '';
 
             let statusHtml = u.is_admin
