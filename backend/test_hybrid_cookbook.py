@@ -60,6 +60,8 @@ if BACKEND_DIR not in sys.path:
 from fastapi.testclient import TestClient  # noqa: E402
 import main  # noqa: E402
 
+os.environ["ADMIN_EMAILS"] = "matan@example.com"
+
 
 def auth_header(token: str) -> dict:
     return {"Authorization": f"Bearer {token}"}

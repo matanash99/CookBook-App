@@ -71,6 +71,9 @@ seed_conn.close()
 from fastapi.testclient import TestClient  # noqa: E402
 import main  # noqa: E402
 
+os.environ["ADMIN_EMAILS"] = "matan.admin@gmail.com"
+os.environ["GOOGLE_CLIENT_ID"] = "mock-google-client-id.apps.googleusercontent.com"
+
 
 def bearer(token: str) -> dict:
     return {"Authorization": f"Bearer {token}"}

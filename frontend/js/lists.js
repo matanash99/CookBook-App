@@ -113,7 +113,9 @@ function renderMagazineGrid() {
     });
 }
 
-function openCategoryView(category) {
+let recipesFetchPromise = null;
+
+async function openCategoryView(category) {
     document.getElementById('magazine-home-view').style.display = 'none';
     document.getElementById('category-view').style.display = 'block';
     window.scrollTo(0, 0);
@@ -121,9 +123,14 @@ function openCategoryView(category) {
     const safeCatName = category.replace(/ /g, '-');
     document.getElementById('category-banner').style.backgroundImage = `url('../assets/categories/${safeCatName}.svg')`;
     document.getElementById('selected-category-title').innerText = category;
+
+    const listContainer = document.getElementById('filtered-recipes-list');
+    if (recipesFetchPromise) {
+        listContainer.innerHTML = '<p>טוען מתכונים...</p>';
+        await recipesFetchPromise;
+    }
     
     const categoryRecipes = allRecipes.filter(r => r.category === category);
-    const listContainer = document.getElementById('filtered-recipes-list');
     renderFilteredRecipes(categoryRecipes, listContainer);
     
     const scopedSearch = document.getElementById('scoped-search');
@@ -136,30 +143,38 @@ function openCategoryView(category) {
 }
 
 export async function loadCategoriesPage() {
-    try {
-        const response = await fetch(`${API_BASE}/recipes`);
-        allRecipes = await response.json();
-        
-        const magazineGrid = document.getElementById('magazine-grid');
-        if (!magazineGrid) return;
-        
-        renderMagazineGrid();
-        
-        document.getElementById('global-search').oninput = handleGlobalSearch;
-        
-        document.getElementById('back-to-magazine').onclick = () => {
-            document.getElementById('category-view').style.display = 'none';
-            document.getElementById('magazine-home-view').style.display = 'block';
-            document.getElementById('global-search').value = '';
-            renderMagazineGrid();
-            window.scrollTo(0, 0);
-        };
+    const magazineGrid = document.getElementById('magazine-grid');
+    if (!magazineGrid) return;
 
-    } catch (e) {
-        console.error(e);
-        const magazineGrid = document.getElementById('magazine-grid');
-        if (magazineGrid) magazineGrid.innerHTML = '<p>שגיאה בטעינת הנתונים.</p>';
-    }
+    // 1. Render category cards + colored SVG covers immediately (0ms network wait)
+    renderMagazineGrid();
+
+    document.getElementById('global-search').oninput = async () => {
+        if (recipesFetchPromise) await recipesFetchPromise;
+        handleGlobalSearch();
+    };
+
+    document.getElementById('back-to-magazine').onclick = () => {
+        document.getElementById('category-view').style.display = 'none';
+        document.getElementById('magazine-home-view').style.display = 'block';
+        document.getElementById('global-search').value = '';
+        renderMagazineGrid();
+        window.scrollTo(0, 0);
+    };
+
+    // 2. Fetch lightweight recipe metadata in the background
+    recipesFetchPromise = (async () => {
+        try {
+            const response = await fetch(`${API_BASE}/recipes`);
+            if (response.ok) {
+                allRecipes = await response.json();
+            }
+        } catch (e) {
+            console.error(e);
+        } finally {
+            recipesFetchPromise = null;
+        }
+    })();
 }
 
 export async function loadMyRecipesPage() {

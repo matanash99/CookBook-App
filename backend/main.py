@@ -6,7 +6,7 @@ from fastapi.security import OAuth2PasswordBearer
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from sqlalchemy import desc, asc, func
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, defer
 from starlette.middleware.base import BaseHTTPMiddleware
 import jwt
 import os
@@ -250,7 +250,6 @@ def serialize_recipe_summary(recipe: Recipe) -> dict:
         "parent_recipe_id": recipe.parent_recipe_id,
         "variations_count": len(recipe.variations) if recipe.variations is not None else 0,
         "views": recipe.views or 0,
-        "image_url": recipe.image_url,
     }
 
 
@@ -699,7 +698,13 @@ def create_recipe(
 
 @app.get("/api/recipes", response_model=List[RecipeListResponse])
 def get_recipes(db: Session = Depends(get_db)):
-    recipes = db.query(Recipe).filter(Recipe.visibility == "public").order_by(desc(Recipe.created_at)).all()
+    recipes = (
+        db.query(Recipe)
+        .options(defer(Recipe.image_url))
+        .filter(Recipe.visibility == "public")
+        .order_by(desc(Recipe.created_at))
+        .all()
+    )
     return [serialize_recipe_summary(r) for r in recipes]
 
 
@@ -707,6 +712,7 @@ def get_recipes(db: Session = Depends(get_db)):
 def get_top_10_recipes(db: Session = Depends(get_db)):
     recipes = (
         db.query(Recipe)
+        .options(defer(Recipe.image_url))
         .filter(Recipe.visibility == "public")
         .order_by(desc(Recipe.views))
         .limit(10)
@@ -719,6 +725,7 @@ def get_top_10_recipes(db: Session = Depends(get_db)):
 def get_recent_recipes(limit: int = 10, db: Session = Depends(get_db)):
     recipes = (
         db.query(Recipe)
+        .options(defer(Recipe.image_url))
         .filter(Recipe.visibility == "public")
         .order_by(desc(Recipe.created_at))
         .limit(limit)
@@ -737,7 +744,7 @@ def check_similar_public_recipes(
     if len(norm_query) < 2:
         return {"similar": []}
 
-    public_q = db.query(Recipe).filter(Recipe.visibility == "public")
+    public_q = db.query(Recipe).options(defer(Recipe.image_url)).filter(Recipe.visibility == "public")
     if exclude_id is not None:
         public_q = public_q.filter(Recipe.id != exclude_id)
 
@@ -1023,6 +1030,7 @@ def get_saved_recipes(db: Session = Depends(get_db), current_user: User = Depend
 def get_my_cookbook(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
     owned_recipes = (
         db.query(Recipe)
+        .options(defer(Recipe.image_url))
         .filter(Recipe.owner_id == current_user.id)
         .order_by(desc(Recipe.created_at))
         .all()
@@ -1047,7 +1055,6 @@ def get_my_cookbook(db: Session = Depends(get_db), current_user: User = Depends(
                 "is_saved": r.id in saved_ids,
                 "parent_recipe_id": r.parent_recipe_id,
                 "variations_count": len(r.variations) if r.variations is not None else 0,
-                "image_url": r.image_url,
                 "created_at": r.created_at,
             }
         )
@@ -1071,7 +1078,6 @@ def get_my_cookbook(db: Session = Depends(get_db), current_user: User = Depends(
                 "is_saved": True,
                 "parent_recipe_id": r.parent_recipe_id,
                 "variations_count": len(r.variations) if r.variations is not None else 0,
-                "image_url": r.image_url,
                 "created_at": r.created_at,
             }
         )
@@ -1130,7 +1136,7 @@ def get_admin_recipes(
     db: Session = Depends(get_db),
     admin_user: User = Depends(get_admin_user),
 ):
-    query = db.query(Recipe)
+    query = db.query(Recipe).options(defer(Recipe.image_url))
 
     if search:
         query = query.filter(Recipe.title.ilike(f"%{search}%"))
