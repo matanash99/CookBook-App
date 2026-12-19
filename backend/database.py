@@ -1,9 +1,12 @@
 from datetime import datetime
+import os
 
-from sqlalchemy import create_engine, Column, Integer, String, ForeignKey, Boolean, Table, DateTime
+from sqlalchemy import create_engine, Column, Integer, String, ForeignKey, Boolean, Table, DateTime, inspect, text
 from sqlalchemy.orm import declarative_base, sessionmaker, relationship
 
-SQLALCHEMY_DATABASE_URL = "sqlite:///./recipes.db"
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+DEFAULT_DB_PATH = os.path.join(BASE_DIR, "recipes.db")
+SQLALCHEMY_DATABASE_URL = os.getenv("COOKBOOK_DB_URL", f"sqlite:///{DEFAULT_DB_PATH}")
 
 engine = create_engine(
     SQLALCHEMY_DATABASE_URL, connect_args={"check_same_thread": False}
@@ -11,6 +14,8 @@ engine = create_engine(
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
 Base = declarative_base()
+
+VALID_VISIBILITIES = ("private", "unlisted", "public")
 
 saved_recipes_table = Table(
     'saved_recipes',
@@ -23,12 +28,63 @@ class User(Base):
     __tablename__ = "users"
 
     id = Column(Integer, primary_key=True, index=True)
-    username = Column(String, unique=True, index=True)
-    hashed_password = Column(String)
+    username = Column(String, unique=True, nullable=True, index=True)
+    email = Column(String, unique=True, nullable=True, index=True)
+    hashed_password = Column(String, nullable=True)
+    first_name = Column(String, nullable=True)
+    last_name = Column(String, nullable=True)
+    display_name = Column(String, nullable=True)  # Optional Kitchen Name
+    google_id = Column(String, unique=True, nullable=True, index=True)
+    avatar_url = Column(String, nullable=True)
     is_admin = Column(Boolean, default=False)
+    is_active = Column(Boolean, default=True, nullable=False)
+    created_at = Column(DateTime, default=datetime.utcnow)
 
     recipes = relationship("Recipe", back_populates="owner")
     saved_recipes = relationship("Recipe", secondary=saved_recipes_table, back_populates="saved_by")
+
+    @property
+    def full_name(self) -> str:
+        first = (self.first_name or "").strip()
+        last = (self.last_name or "").strip()
+        return f"{first} {last}".strip()
+
+    @property
+    def public_name(self) -> str:
+        """Public attribution name on recipes — never exposes raw email addresses."""
+        kitchen = (self.display_name or "").strip()
+        if kitchen:
+            return kitchen
+        full = self.full_name
+        if full:
+            return full
+        uname = (self.username or "").strip()
+        if uname and "@" not in uname:
+            return uname
+        if self.email and "@" in self.email:
+            return self.email.split("@", 1)[0]
+        return uname or "בשלן"
+
+    @property
+    def greeting_name(self) -> str:
+        first = (self.first_name or "").strip()
+        if first:
+            return first
+        return self.public_name
+
+    @property
+    def auth_provider(self) -> str:
+        has_google = bool((self.google_id or "").strip())
+        has_pw = bool((self.hashed_password or "").strip())
+        if has_google and has_pw:
+            return "google+password"
+        if has_google:
+            return "google"
+        return "password"
+
+    @property
+    def needs_account_setup(self) -> bool:
+        return not bool((self.email or "").strip())
 
 class Recipe(Base):
     __tablename__ = "recipes"
@@ -38,13 +94,107 @@ class Recipe(Base):
     category = Column(String, index=True)
     image_url = Column(String, nullable=True)
     owner_id = Column(Integer, ForeignKey("users.id"))
+    visibility = Column(String, default="private", nullable=False, index=True)
+    share_token = Column(String, unique=True, nullable=True, index=True)
+    parent_recipe_id = Column(Integer, ForeignKey("recipes.id", ondelete="SET NULL"), nullable=True, index=True)
 
     owner = relationship("User", back_populates="recipes")
     ingredients = relationship("Ingredient", back_populates="recipe", cascade="all, delete-orphan")
     instructions = relationship("Instruction", back_populates="recipe", cascade="all, delete-orphan")
     saved_by = relationship("User", secondary=saved_recipes_table, back_populates="saved_recipes")
-    views = Column(Integer, default=0) 
+    parent_recipe = relationship("Recipe", remote_side=[id], backref="variations")
+    views = Column(Integer, default=0)
     created_at = Column(DateTime, default=datetime.utcnow)
+
+
+def run_migrations(target_engine=engine):
+    """Idempotently add hybrid-cookbook and user-profile columns to existing SQLite tables."""
+    inspector = inspect(target_engine)
+    table_names = set(inspector.get_table_names())
+    if "recipes" not in table_names or "users" not in table_names:
+        Base.metadata.create_all(bind=target_engine)
+        table_names = set(inspect(target_engine).get_table_names())
+
+    # 1. Migrate recipes table
+    if "recipes" in table_names:
+        existing_recipe_cols = {col["name"] for col in inspect(target_engine).get_columns("recipes")}
+        with target_engine.begin() as conn:
+            if "visibility" not in existing_recipe_cols:
+                conn.execute(text("ALTER TABLE recipes ADD COLUMN visibility VARCHAR NOT NULL DEFAULT 'private'"))
+                conn.execute(text("UPDATE recipes SET visibility = 'public'"))
+                conn.execute(text("CREATE INDEX IF NOT EXISTS ix_recipes_visibility ON recipes (visibility)"))
+
+            if "share_token" not in existing_recipe_cols:
+                conn.execute(text("ALTER TABLE recipes ADD COLUMN share_token VARCHAR"))
+                conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ix_recipes_share_token ON recipes (share_token)"))
+
+            if "parent_recipe_id" not in existing_recipe_cols:
+                conn.execute(text("ALTER TABLE recipes ADD COLUMN parent_recipe_id INTEGER REFERENCES recipes(id)"))
+                conn.execute(text("CREATE INDEX IF NOT EXISTS ix_recipes_parent_recipe_id ON recipes (parent_recipe_id)"))
+
+    # 2. Migrate users table & smartly backfill first/last names for existing legacy users
+    if "users" in table_names:
+        existing_user_cols = {col["name"] for col in inspect(target_engine).get_columns("users")}
+        with target_engine.begin() as conn:
+            if "email" not in existing_user_cols:
+                conn.execute(text("ALTER TABLE users ADD COLUMN email VARCHAR"))
+                conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ix_users_email ON users (email)"))
+
+            if "first_name" not in existing_user_cols:
+                conn.execute(text("ALTER TABLE users ADD COLUMN first_name VARCHAR"))
+
+            if "last_name" not in existing_user_cols:
+                conn.execute(text("ALTER TABLE users ADD COLUMN last_name VARCHAR"))
+
+            if "display_name" not in existing_user_cols:
+                conn.execute(text("ALTER TABLE users ADD COLUMN display_name VARCHAR"))
+
+            if "google_id" not in existing_user_cols:
+                conn.execute(text("ALTER TABLE users ADD COLUMN google_id VARCHAR"))
+                conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ix_users_google_id ON users (google_id)"))
+
+            if "avatar_url" not in existing_user_cols:
+                conn.execute(text("ALTER TABLE users ADD COLUMN avatar_url VARCHAR"))
+
+            if "is_active" not in existing_user_cols:
+                conn.execute(text("ALTER TABLE users ADD COLUMN is_active BOOLEAN NOT NULL DEFAULT 1"))
+            else:
+                conn.execute(text("UPDATE users SET is_active = 1 WHERE is_active IS NULL"))
+
+            if "created_at" not in existing_user_cols:
+                conn.execute(text("ALTER TABLE users ADD COLUMN created_at DATETIME"))
+                now_iso = datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S")
+                conn.execute(text("UPDATE users SET created_at = :now WHERE created_at IS NULL"), {"now": now_iso})
+
+            # Backfill first_name / last_name from legacy username where missing
+            legacy_rows = conn.execute(
+                text(
+                    "SELECT id, username, email FROM users "
+                    "WHERE (first_name IS NULL OR TRIM(first_name) = '') AND username IS NOT NULL"
+                )
+            ).fetchall()
+            for uid, uname, uemail in legacy_rows:
+                raw = (uname or "").strip()
+                if not raw:
+                    continue
+                if "@" in raw:
+                    first_part = raw.split("@", 1)[0]
+                    last_part = ""
+                    if not uemail:
+                        conn.execute(
+                            text("UPDATE users SET email = :em WHERE id = :uid"),
+                            {"em": raw.lower(), "uid": uid},
+                        )
+                else:
+                    parts = raw.split(None, 1)
+                    first_part = parts[0]
+                    last_part = parts[1] if len(parts) > 1 else ""
+
+                conn.execute(
+                    text("UPDATE users SET first_name = :fn, last_name = :ln WHERE id = :uid"),
+                    {"fn": first_part, "ln": last_part, "uid": uid},
+                )
+
 
 class Ingredient(Base):
     __tablename__ = "ingredients"

@@ -1,18 +1,36 @@
-from fastapi import FastAPI, Depends, UploadFile, File, HTTPException, status, Request
+from collections import defaultdict, deque
+from fastapi import FastAPI, Depends, UploadFile, File, HTTPException, status, Request, Query
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import RedirectResponse
 from fastapi.security import OAuth2PasswordBearer
-from sqlalchemy.orm import Session
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
-from typing import List, Optional
+from sqlalchemy import desc, asc, func
+from sqlalchemy.orm import Session
+from starlette.middleware.base import BaseHTTPMiddleware
 import jwt
 import os
-from fastapi.staticfiles import StaticFiles
+import re
+import secrets
+import time
+from typing import List, Optional
 
-from database import Base, engine, SessionLocal, Recipe, Ingredient, Instruction, User
+from database import (
+    Base,
+    engine,
+    SessionLocal,
+    Recipe,
+    Ingredient,
+    Instruction,
+    User,
+    VALID_VISIBILITIES,
+    run_migrations,
+)
 from ocr_service import process_recipe_image
 import auth
 
 Base.metadata.create_all(bind=engine)
+run_migrations(engine)
 
 app = FastAPI(title="Recipe Keeper API")
 
@@ -20,10 +38,11 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
     allow_credentials=False,
-    allow_methods=["*"], 
+    allow_methods=["*"],
     allow_headers=["*"],
-    expose_headers=["*"], # Forces the phone to see all server responses
+    expose_headers=["*"],  # Forces the phone to see all server responses
 )
+
 
 @app.middleware("http")
 async def revalidate_frontend_assets(request: Request, call_next):
@@ -32,7 +51,29 @@ async def revalidate_frontend_assets(request: Request, call_next):
         response.headers["Cache-Control"] = "no-cache"
     return response
 
+
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/login")
+optional_oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/login", auto_error=False)
+
+# --- Sliding-Window Per-IP Auth Rate Limiter ---
+AUTH_RATE_WINDOW_SECONDS = 60
+MAX_AUTH_ATTEMPTS_PER_WINDOW = int(os.getenv("AUTH_RATE_LIMIT_PER_MIN", "20"))
+AUTH_RATE_BUCKETS: dict[str, deque] = defaultdict(deque)
+
+
+def check_auth_rate_limit(request: Request):
+    client_ip = (request.client.host if request.client else "unknown") or "unknown"
+    now = time.monotonic()
+    bucket = AUTH_RATE_BUCKETS[client_ip]
+    while bucket and (now - bucket[0]) > AUTH_RATE_WINDOW_SECONDS:
+        bucket.popleft()
+    if len(bucket) >= MAX_AUTH_ATTEMPTS_PER_WINDOW:
+        raise HTTPException(
+            status_code=429,
+            detail="יותר מדי ניסיונות התחברות או הרשמה. נא להמתין דקה ולנסות שוב.",
+        )
+    bucket.append(now)
+
 
 def get_db():
     db = SessionLocal()
@@ -41,31 +82,230 @@ def get_db():
     finally:
         db.close()
 
-def get_current_user(token: str = Depends(oauth2_scheme), db: Session = Depends(get_db)):
+
+def _resolve_user_from_token(token: str, db: Session) -> Optional[User]:
+    payload = jwt.decode(token, auth.SECRET_KEY, algorithms=[auth.ALGORITHM])
+    uid = payload.get("uid")
+    if uid is not None:
+        user = db.query(User).filter(User.id == int(uid)).first()
+        if user:
+            return user
+    sub: Optional[str] = payload.get("sub")
+    if not sub:
+        return None
+    user = db.query(User).filter(User.username == sub).first()
+    if not user:
+        user = db.query(User).filter(func.lower(User.email) == sub.lower()).first()
+    return user
+
+
+def get_current_user(token: str = Depends(oauth2_scheme), db: Session = Depends(get_db)) -> User:
     credentials_exception = HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
         detail="Could not validate credentials",
         headers={"WWW-Authenticate": "Bearer"},
     )
     try:
-        payload = jwt.decode(token, auth.SECRET_KEY, algorithms=[auth.ALGORITHM])
-        username: str = payload.get("sub")
-        if username is None:
-            raise credentials_exception
-    except jwt.PyJWTError:
+        user = _resolve_user_from_token(token, db)
+    except (jwt.PyJWTError, ValueError):
         raise credentials_exception
-    user = db.query(User).filter(User.username == username).first()
     if user is None:
         raise credentials_exception
+    if not user.is_active:
+        raise HTTPException(status_code=403, detail="חשבון זה הושהה על ידי מנהל המערכת")
     return user
 
-class UserCreate(BaseModel):
-    username: str
+
+def get_optional_current_user(
+    token: Optional[str] = Depends(optional_oauth2_scheme),
+    db: Session = Depends(get_db),
+) -> Optional[User]:
+    if not token:
+        return None
+    try:
+        user = _resolve_user_from_token(token, db)
+        if user and not user.is_active:
+            return None
+        return user
+    except (jwt.PyJWTError, ValueError):
+        return None
+
+
+# --- Input Validation & Sanitization Helpers ---
+EMAIL_REGEX = re.compile(r"^[^@\s<>]+@[^@\s<>]+\.[^@\s<>]{2,}$")
+CONTROL_AND_TAG_RE = re.compile(r"[<>]|[\x00-\x1f\x7f]")
+
+
+def validate_email_address(raw_email: Optional[str]) -> str:
+    email = (raw_email or "").strip().lower()
+    if not email or len(email) > 120 or not EMAIL_REGEX.match(email):
+        raise HTTPException(status_code=400, detail="נא להזין כתובת אימייל תקינה")
+    return email
+
+
+def validate_password_strength(raw_password: Optional[str]) -> str:
+    pw = raw_password or ""
+    if len(pw) < 8:
+        raise HTTPException(status_code=400, detail="הסיסמה חייבת להכיל לפחות 8 תווים")
+    if len(pw) > 128:
+        raise HTTPException(status_code=400, detail="הסיסמה ארוכה מדי (עד 128 תווים)")
+    return pw
+
+
+def sanitize_person_name(
+    raw_value: Optional[str],
+    field_label: str,
+    required: bool = True,
+    min_len: int = 2,
+    max_len: int = 40,
+) -> Optional[str]:
+    cleaned = CONTROL_AND_TAG_RE.sub("", (raw_value or "")).strip()
+    cleaned = re.sub(r"\s+", " ", cleaned)
+    if not cleaned:
+        if required:
+            raise HTTPException(status_code=400, detail=f"נא למלא {field_label}")
+        return None
+    if len(cleaned) < min_len:
+        raise HTTPException(status_code=400, detail=f"{field_label} חייב להכיל לפחות {min_len} תווים")
+    if len(cleaned) > max_len:
+        raise HTTPException(status_code=400, detail=f"{field_label} ארוך מדי (עד {max_len} תווים)")
+    return cleaned
+
+
+def serialize_user_profile(user: User) -> dict:
+    return {
+        "user_id": user.id,
+        "email": user.email,
+        "username": user.username,
+        "first_name": user.first_name or "",
+        "last_name": user.last_name or "",
+        "display_name": user.display_name or "",
+        "public_name": user.public_name,
+        "greeting_name": user.greeting_name,
+        "avatar_url": user.avatar_url,
+        "is_admin": bool(user.is_admin),
+        "is_active": bool(user.is_active),
+        "auth_provider": user.auth_provider,
+        "has_password": bool(user.hashed_password),
+        "has_google": bool(user.google_id),
+        "needs_account_setup": user.needs_account_setup,
+    }
+
+
+def serialize_auth_response(user: User) -> dict:
+    access_token = auth.create_access_token(
+        data={
+            "uid": user.id,
+            "sub": user.email or user.username or str(user.id),
+        }
+    )
+    payload = serialize_user_profile(user)
+    payload["access_token"] = access_token
+    payload["token_type"] = "bearer"
+    return payload
+
+
+def normalize_visibility(visibility: Optional[str], default: str = "private") -> str:
+    value = (visibility or default).strip().lower()
+    if value not in VALID_VISIBILITIES:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Invalid visibility '{visibility}'. Expected one of: {', '.join(VALID_VISIBILITIES)}",
+        )
+    return value
+
+
+def ensure_share_token(recipe: Recipe, db: Session) -> str:
+    if recipe.share_token:
+        return recipe.share_token
+    while True:
+        candidate = secrets.token_urlsafe(12)
+        exists = db.query(Recipe.id).filter(Recipe.share_token == candidate).first()
+        if not exists:
+            recipe.share_token = candidate
+            return candidate
+
+
+def can_view_recipe(recipe: Recipe, current_user: Optional[User], share: Optional[str] = None) -> bool:
+    if recipe.visibility == "public":
+        return True
+    if current_user and (recipe.owner_id == current_user.id or current_user.is_admin):
+        return True
+    if recipe.visibility == "unlisted":
+        if share and recipe.share_token and secrets.compare_digest(share, recipe.share_token):
+            return True
+        if current_user and any(saved.id == recipe.id for saved in current_user.saved_recipes):
+            return True
+    return False
+
+
+def serialize_recipe_summary(recipe: Recipe) -> dict:
+    return {
+        "id": recipe.id,
+        "title": recipe.title,
+        "category": recipe.category,
+        "owner_id": recipe.owner_id,
+        "owner_username": recipe.owner.public_name if recipe.owner else None,
+        "visibility": recipe.visibility or "public",
+        "parent_recipe_id": recipe.parent_recipe_id,
+        "variations_count": len(recipe.variations) if recipe.variations is not None else 0,
+        "views": recipe.views or 0,
+        "image_url": recipe.image_url,
+    }
+
+
+HEBREW_STOP_WORDS = {"של", "עם", "מתכון", "הכי", "טעים", "טעימה", "ביתי", "ביתית", "קל", "קלה"}
+
+
+def normalize_title_tokens(title: str) -> tuple[str, set[str]]:
+    cleaned = re.sub(r"[^\w\s\u0590-\u05FF]", " ", (title or "").lower())
+    cleaned = re.sub(r"\s+", " ", cleaned).strip()
+    tokens = {
+        tok.lstrip("להובמכ") if len(tok) > 3 and tok[0] in "להובמכ" else tok
+        for tok in cleaned.split()
+        if len(tok) >= 2 and tok not in HEBREW_STOP_WORDS
+    }
+    return cleaned, {t for t in tokens if len(t) >= 2 and t not in HEBREW_STOP_WORDS}
+
+
+# --- Request / Response Schemas ---
+class UserRegisterRequest(BaseModel):
+    email: str
     password: str
+    first_name: str
+    last_name: str
+    display_name: Optional[str] = None
+
+
+class UserLoginRequest(BaseModel):
+    identifier: Optional[str] = None
+    email: Optional[str] = None
+    username: Optional[str] = None
+    password: str
+
+
+class GoogleAuthRequest(BaseModel):
+    credential: Optional[str] = None
+    access_token: Optional[str] = None
+
+
+class UserProfileUpdate(BaseModel):
+    first_name: str
+    last_name: str
+    display_name: Optional[str] = None
+    email: Optional[str] = None
+    current_password: Optional[str] = None
+    new_password: Optional[str] = None
+
+
+class AdminUserStatusUpdate(BaseModel):
+    is_active: bool
+
 
 class IngredientCreate(BaseModel):
     item: str
     weight_or_quantity: str
+
 
 class RecipeCreate(BaseModel):
     title: str
@@ -73,45 +313,330 @@ class RecipeCreate(BaseModel):
     ingredients: List[IngredientCreate]
     instructions: List[str]
     image_url: Optional[str] = None
+    visibility: Optional[str] = None
+
+
+class VisibilityUpdate(BaseModel):
+    visibility: str
+
 
 class RecipeListResponse(BaseModel):
     id: int
     title: str
     category: str
     owner_id: int
+    owner_username: Optional[str] = None
+    visibility: Optional[str] = "public"
+    parent_recipe_id: Optional[int] = None
+    variations_count: Optional[int] = 0
     views: Optional[int] = 0
+    image_url: Optional[str] = None
 
     class Config:
         from_attributes = True
 
+
+def validate_and_clean_recipe_payload(recipe: RecipeCreate) -> tuple[str, str, list[tuple[str, str]], list[str]]:
+    title = CONTROL_AND_TAG_RE.sub("", (recipe.title or "")).strip()
+    title = re.sub(r"\s+", " ", title)
+    if len(title) < 2 or len(title) > 120:
+        raise HTTPException(status_code=400, detail="שם המתכון חייב להכיל בין 2 ל-120 תווים")
+
+    category = CONTROL_AND_TAG_RE.sub("", (recipe.category or "")).strip()
+    if not category or len(category) > 60:
+        raise HTTPException(status_code=400, detail="נא לבחור קטגוריה תקינה למתכון")
+
+    cleaned_ingredients: list[tuple[str, str]] = []
+    for ing in recipe.ingredients or []:
+        item = CONTROL_AND_TAG_RE.sub("", (ing.item or "")).strip()
+        qty = CONTROL_AND_TAG_RE.sub("", (ing.weight_or_quantity or "")).strip()
+        if not item and not qty:
+            continue
+        if not item:
+            raise HTTPException(status_code=400, detail="לכל מצרך חייב להיות שם מצרך")
+        if len(item) > 120 or len(qty) > 80:
+            raise HTTPException(status_code=400, detail="טקסט המצרך ארוך מדי")
+        cleaned_ingredients.append((item, qty))
+
+    if not cleaned_ingredients:
+        raise HTTPException(status_code=400, detail="יש להוסיף לפחות מצרך אחד למתכון")
+
+    cleaned_instructions: list[str] = []
+    for step in recipe.instructions or []:
+        step_clean = CONTROL_AND_TAG_RE.sub("", (step or "")).strip()
+        if not step_clean:
+            continue
+        if len(step_clean) > 2000:
+            raise HTTPException(status_code=400, detail="שלב הכנה ארוך מדי (עד 2000 תווים)")
+        cleaned_instructions.append(step_clean)
+
+    if not cleaned_instructions:
+        raise HTTPException(status_code=400, detail="יש להוסיף לפחות שלב הכנה אחד למתכון")
+
+    return title, category, cleaned_ingredients, cleaned_instructions
+
+
+# --- AUTHENTICATION & USER PROFILE ENDPOINTS ---
+@app.get("/api/auth/config")
+def get_auth_config():
+    client_id = auth.get_google_client_id()
+    return {"google_client_id": client_id or None}
+
+
 @app.post("/api/register")
-def register_user(user: UserCreate, db: Session = Depends(get_db)):
-    db_user = db.query(User).filter(User.username == user.username).first()
-    if db_user:
-        raise HTTPException(status_code=400, detail="Username already registered")
-    
-    hashed_password = auth.get_password_hash(user.password)
-    user_is_admin = user.username.lower() == "matan"
-    
-    new_user = User(username=user.username, hashed_password=hashed_password, is_admin=user_is_admin)
+def register_user(
+    payload: UserRegisterRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    check_auth_rate_limit(request)
+
+    email = validate_email_address(payload.email)
+    password = validate_password_strength(payload.password)
+    first_name = sanitize_person_name(payload.first_name, "שם פרטי", required=True, min_len=2, max_len=40)
+    last_name = sanitize_person_name(payload.last_name, "שם משפחה", required=True, min_len=2, max_len=40)
+    display_name = sanitize_person_name(payload.display_name, "שם המטבח", required=False, min_len=2, max_len=50)
+
+    existing_email = db.query(User).filter(func.lower(User.email) == email).first()
+    if existing_email:
+        raise HTTPException(status_code=400, detail="כתובת האימייל הזו כבר רשומה במערכת")
+
+    hashed_password = auth.get_password_hash(password)
+    user_is_admin = auth.is_configured_admin_email(email)
+
+    new_user = User(
+        email=email,
+        username=None,
+        hashed_password=hashed_password,
+        first_name=first_name,
+        last_name=last_name,
+        display_name=display_name,
+        is_admin=user_is_admin,
+        is_active=True,
+    )
     db.add(new_user)
     db.commit()
-    return {"message": "User created successfully"}
+    db.refresh(new_user)
+
+    response = serialize_auth_response(new_user)
+    response["message"] = "החשבון נוצר בהצלחה"
+    return response
+
 
 @app.post("/api/login")
-def login(user: UserCreate, db: Session = Depends(get_db)):
-    db_user = db.query(User).filter(User.username == user.username).first()
-    if not db_user or not auth.verify_password(user.password, db_user.hashed_password):
-        raise HTTPException(status_code=401, detail="Incorrect username or password")
-    
-    access_token = auth.create_access_token(data={"sub": db_user.username})
-    return {
-        "access_token": access_token, 
-        "token_type": "bearer",
-        "user_id": db_user.id,
-        "is_admin": db_user.is_admin
-    }
+def login(
+    payload: UserLoginRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    check_auth_rate_limit(request)
 
+    login_key = (payload.identifier or payload.email or payload.username or "").strip()
+    if not login_key or not payload.password:
+        raise HTTPException(status_code=400, detail="נא להזין אימייל (או שם משתמש) וסיסמה")
+
+    # 1. Primary lookup by email (case-insensitive)
+    db_user = db.query(User).filter(func.lower(User.email) == login_key.lower()).first()
+    # 2. Fallback lookup by legacy username (so existing accounts like 'matan' & 'איילת אשכנזי' keep working)
+    if not db_user:
+        db_user = db.query(User).filter(func.lower(User.username) == login_key.lower()).first()
+
+    if not db_user:
+        raise HTTPException(status_code=401, detail="אימייל או סיסמה שגויים")
+
+    if not db_user.is_active:
+        raise HTTPException(status_code=403, detail="חשבון זה הושהה. פנה למנהל המערכת")
+
+    if not db_user.hashed_password:
+        raise HTTPException(
+            status_code=401,
+            detail="חשבון זה רשום באמצעות Google. לחץ על 'המשך עם Google' להתחברות",
+        )
+
+    if not auth.verify_password(payload.password, db_user.hashed_password):
+        raise HTTPException(status_code=401, detail="אימייל או סיסמה שגויים")
+
+    if db_user.email and auth.is_configured_admin_email(db_user.email) and not db_user.is_admin:
+        db_user.is_admin = True
+        db.commit()
+
+    return serialize_auth_response(db_user)
+
+
+@app.post("/api/auth/google")
+def google_login_or_register(
+    payload: GoogleAuthRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    check_auth_rate_limit(request)
+
+    if not payload.credential and not payload.access_token:
+        raise HTTPException(status_code=400, detail="חסר אסימון הזדהות של Google")
+
+    try:
+        if payload.access_token:
+            claims = auth.verify_google_access_token(payload.access_token)
+        else:
+            claims = auth.verify_google_token(payload.credential)
+    except RuntimeError:
+        raise HTTPException(status_code=503, detail="התחברות עם Google עדיין לא הוגדרה בשרת")
+    except Exception:
+        raise HTTPException(status_code=401, detail="אימות חשבון Google נכשל")
+
+    google_id = claims["google_id"]
+    email = claims["email"]
+
+    # Match by google_id first, or link automatically to an existing account with the same verified email
+    db_user = db.query(User).filter(User.google_id == google_id).first()
+    if not db_user:
+        db_user = db.query(User).filter(func.lower(User.email) == email).first()
+
+    if db_user:
+        if not db_user.is_active:
+            raise HTTPException(status_code=403, detail="חשבון זה הושהה. פנה למנהל המערכת")
+        changed = False
+        if not db_user.google_id:
+            db_user.google_id = google_id
+            changed = True
+        if not db_user.email:
+            db_user.email = email
+            changed = True
+        if claims.get("avatar_url") and not db_user.avatar_url:
+            db_user.avatar_url = claims["avatar_url"]
+            changed = True
+        if not db_user.first_name and claims.get("first_name"):
+            db_user.first_name = claims["first_name"]
+            changed = True
+        if not db_user.last_name and claims.get("last_name"):
+            db_user.last_name = claims["last_name"]
+            changed = True
+        if auth.is_configured_admin_email(email) and not db_user.is_admin:
+            db_user.is_admin = True
+            changed = True
+        if changed:
+            db.commit()
+            db.refresh(db_user)
+    else:
+        db_user = User(
+            email=email,
+            username=None,
+            hashed_password=None,
+            first_name=(claims.get("first_name") or email.split("@", 1)[0])[:40],
+            last_name=(claims.get("last_name") or "")[:40],
+            google_id=google_id,
+            avatar_url=claims.get("avatar_url"),
+            is_admin=auth.is_configured_admin_email(email),
+            is_active=True,
+        )
+        db.add(db_user)
+        db.commit()
+        db.refresh(db_user)
+
+    return serialize_auth_response(db_user)
+
+
+@app.get("/api/users/me")
+def get_my_profile(current_user: User = Depends(get_current_user)):
+    return serialize_user_profile(current_user)
+
+
+@app.put("/api/users/me")
+def update_my_profile(
+    payload: UserProfileUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    first_name = sanitize_person_name(payload.first_name, "שם פרטי", required=True, min_len=2, max_len=40)
+    last_name = sanitize_person_name(payload.last_name, "שם משפחה", required=True, min_len=2, max_len=40)
+    display_name = sanitize_person_name(payload.display_name, "שם המטבח", required=False, min_len=2, max_len=50)
+
+    if payload.email is not None and payload.email.strip() != "":
+        email = validate_email_address(payload.email)
+        conflict = (
+            db.query(User)
+            .filter(func.lower(User.email) == email, User.id != current_user.id)
+            .first()
+        )
+        if conflict:
+            raise HTTPException(status_code=400, detail="כתובת האימייל הזו כבר משויכת לחשבון אחר")
+        current_user.email = email
+        if auth.is_configured_admin_email(email):
+            current_user.is_admin = True
+    elif not current_user.email:
+        raise HTTPException(status_code=400, detail="נא להוסיף כתובת אימייל לעדכון החשבון")
+
+    if payload.new_password:
+        new_pw = validate_password_strength(payload.new_password)
+        if current_user.hashed_password:
+            if not payload.current_password or not auth.verify_password(
+                payload.current_password, current_user.hashed_password
+            ):
+                raise HTTPException(status_code=400, detail="הסיסמה הנוכחית שגויה")
+        current_user.hashed_password = auth.get_password_hash(new_pw)
+
+    current_user.first_name = first_name
+    current_user.last_name = last_name
+    current_user.display_name = display_name
+
+    db.commit()
+    db.refresh(current_user)
+    response = serialize_user_profile(current_user)
+    response["message"] = "הפרופיל עודכן בהצלחה"
+    return response
+
+
+@app.post("/api/users/me/link-google")
+def link_google_to_existing_account(
+    payload: GoogleAuthRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    if not payload.credential and not payload.access_token:
+        raise HTTPException(status_code=400, detail="חסר אסימון הזדהות של Google")
+
+    try:
+        if payload.access_token:
+            claims = auth.verify_google_access_token(payload.access_token)
+        else:
+            claims = auth.verify_google_token(payload.credential)
+    except RuntimeError:
+        raise HTTPException(status_code=503, detail="התחברות עם Google עדיין לא הוגדרה בשרת")
+    except Exception:
+        raise HTTPException(status_code=401, detail="אימות חשבון Google נכשל")
+
+    conflict_gid = (
+        db.query(User)
+        .filter(User.google_id == claims["google_id"], User.id != current_user.id)
+        .first()
+    )
+    conflict_email = (
+        db.query(User)
+        .filter(func.lower(User.email) == claims["email"], User.id != current_user.id)
+        .first()
+    )
+    if conflict_gid or conflict_email:
+        raise HTTPException(status_code=400, detail="חשבון Google זה כבר מחובר למשתמש אחר")
+
+    current_user.google_id = claims["google_id"]
+    current_user.email = claims["email"]
+    if claims.get("avatar_url"):
+        current_user.avatar_url = claims["avatar_url"]
+    if not current_user.first_name and claims.get("first_name"):
+        current_user.first_name = claims["first_name"]
+    if not current_user.last_name and claims.get("last_name"):
+        current_user.last_name = claims["last_name"]
+    if auth.is_configured_admin_email(claims["email"]):
+        current_user.is_admin = True
+
+    db.commit()
+    db.refresh(current_user)
+    response = serialize_user_profile(current_user)
+    response["message"] = "חשבון Google חובר בהצלחה"
+    return response
+
+
+# --- OCR & RECIPE ENDPOINTS ---
 @app.post("/api/upload-scan")
 def upload_and_scan(file: UploadFile = File(...), current_user: User = Depends(get_current_user)):
     try:
@@ -125,179 +650,466 @@ def upload_and_scan(file: UploadFile = File(...), current_user: User = Depends(g
     except Exception as e:
         error_msg = str(e)
         print(f"CRITICAL SCAN ERROR: {error_msg}")
-        
-        # Check if the error is about limits or quota
+
         if "429" in error_msg or "quota" in error_msg.lower():
             raise HTTPException(
-                status_code=429, 
-                detail="עומס רגעי בשירות הסריקה או הגעה למכסת הבטיחות. נסה שוב בעוד מספר שניות."
+                status_code=429,
+                detail="עומס רגעי בשירות הסריקה או הגעה למכסת הבטיחות. נסה שוב בעוד מספר שניות.",
             )
-        
+
         raise HTTPException(status_code=500, detail="שגיאה פנימית בסריקה")
 
+
 @app.post("/api/recipes")
-def create_recipe(recipe: RecipeCreate, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+def create_recipe(
+    recipe: RecipeCreate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    title, category, cleaned_ingredients, cleaned_instructions = validate_and_clean_recipe_payload(recipe)
+    vis = normalize_visibility(recipe.visibility, default="private")
     db_recipe = Recipe(
-        title=recipe.title, 
-        category=recipe.category, 
+        title=title,
+        category=category,
         image_url=recipe.image_url,
-        owner_id=current_user.id
+        owner_id=current_user.id,
+        visibility=vis,
     )
+    if vis == "unlisted":
+        ensure_share_token(db_recipe, db)
+
     db.add(db_recipe)
     db.commit()
     db.refresh(db_recipe)
 
-    for ing in recipe.ingredients:
-        db_ing = Ingredient(item=ing.item, amount=ing.weight_or_quantity, recipe_id=db_recipe.id)
-        db.add(db_ing)
+    for item, qty in cleaned_ingredients:
+        db.add(Ingredient(item=item, amount=qty, recipe_id=db_recipe.id))
 
-    for i, step_text in enumerate(recipe.instructions):
-        db_inst = Instruction(step_number=i+1, instruction_text=step_text, recipe_id=db_recipe.id)
-        db.add(db_inst)
+    for i, step_text in enumerate(cleaned_instructions):
+        db.add(Instruction(step_number=i + 1, instruction_text=step_text, recipe_id=db_recipe.id))
 
     db.commit()
-    return {"message": "Recipe saved successfully!", "recipe_id": db_recipe.id}
+    return {
+        "message": "Recipe saved successfully!",
+        "recipe_id": db_recipe.id,
+        "visibility": db_recipe.visibility,
+        "share_token": db_recipe.share_token,
+    }
+
 
 @app.get("/api/recipes", response_model=List[RecipeListResponse])
 def get_recipes(db: Session = Depends(get_db)):
-    return db.query(Recipe).all()
+    recipes = db.query(Recipe).filter(Recipe.visibility == "public").order_by(desc(Recipe.created_at)).all()
+    return [serialize_recipe_summary(r) for r in recipes]
 
-# 1. Get Top 10 Recipes (Sorted by views)
+
 @app.get("/api/recipes/top10", response_model=List[RecipeListResponse])
 def get_top_10_recipes(db: Session = Depends(get_db)):
-    return db.query(Recipe).order_by(desc(Recipe.views)).limit(10).all()
+    recipes = (
+        db.query(Recipe)
+        .filter(Recipe.visibility == "public")
+        .order_by(desc(Recipe.views))
+        .limit(10)
+        .all()
+    )
+    return [serialize_recipe_summary(r) for r in recipes]
 
-# 2. Get Recent Recipes (Sorted by newest first)
+
 @app.get("/api/recipes/recent", response_model=List[RecipeListResponse])
 def get_recent_recipes(limit: int = 10, db: Session = Depends(get_db)):
-    # You can pass limit=100 later for the dedicated page!
-    return db.query(Recipe).order_by(desc(Recipe.created_at)).limit(limit).all()
+    recipes = (
+        db.query(Recipe)
+        .filter(Recipe.visibility == "public")
+        .order_by(desc(Recipe.created_at))
+        .limit(limit)
+        .all()
+    )
+    return [serialize_recipe_summary(r) for r in recipes]
+
+
+@app.get("/api/recipes/check-similar")
+def check_similar_public_recipes(
+    title: str = Query(..., min_length=1),
+    exclude_id: Optional[int] = None,
+    db: Session = Depends(get_db),
+):
+    norm_query, query_tokens = normalize_title_tokens(title)
+    if len(norm_query) < 2:
+        return {"similar": []}
+
+    public_q = db.query(Recipe).filter(Recipe.visibility == "public")
+    if exclude_id is not None:
+        public_q = public_q.filter(Recipe.id != exclude_id)
+
+    candidates = public_q.all()
+    scored = []
+    for cand in candidates:
+        norm_cand, cand_tokens = normalize_title_tokens(cand.title)
+        if not norm_cand:
+            continue
+
+        score = 0.0
+        if norm_query == norm_cand:
+            score = 1.0
+        elif norm_query in norm_cand or norm_cand in norm_query:
+            score = 0.85
+        elif query_tokens and cand_tokens:
+            overlap = len(query_tokens & cand_tokens)
+            union = len(query_tokens | cand_tokens)
+            jaccard = overlap / union if union else 0.0
+            coverage = overlap / len(query_tokens)
+            if overlap >= 2 or (overlap == 1 and len(query_tokens) == 1 and len(cand_tokens) <= 2):
+                score = max(jaccard, coverage * 0.75)
+
+        if score >= 0.45:
+            scored.append((score, cand.views or 0, cand))
+
+    scored.sort(key=lambda item: (item[0], item[1]), reverse=True)
+    return {
+        "similar": [
+            {
+                "id": r.id,
+                "title": r.title,
+                "category": r.category,
+                "owner_username": r.owner.public_name if r.owner else None,
+                "views": r.views or 0,
+            }
+            for _, _, r in scored[:5]
+        ]
+    }
 
 
 @app.get("/api/recipes/{recipe_id}")
-def get_recipe(recipe_id: int, db: Session = Depends(get_db)):
+def get_recipe(
+    recipe_id: int,
+    share: Optional[str] = None,
+    db: Session = Depends(get_db),
+    current_user: Optional[User] = Depends(get_optional_current_user),
+):
     recipe = db.query(Recipe).filter(Recipe.id == recipe_id).first()
     if not recipe:
         raise HTTPException(status_code=404, detail="Recipe not found")
-    
+
+    if not can_view_recipe(recipe, current_user, share):
+        raise HTTPException(status_code=403, detail="מתכון זה הוא אישי ואינו פתוח לצפייה")
+
+    is_owner_or_admin = bool(
+        current_user and (recipe.owner_id == current_user.id or current_user.is_admin)
+    )
+    expose_share_token = recipe.share_token if (is_owner_or_admin or recipe.visibility == "unlisted") else None
+
+    parent_info = None
+    if recipe.parent_recipe_id:
+        parent = db.query(Recipe).filter(Recipe.id == recipe.parent_recipe_id).first()
+        if parent:
+            parent_info = {
+                "id": parent.id,
+                "title": parent.title,
+                "owner_username": parent.owner.public_name if parent.owner else None,
+                "can_view": can_view_recipe(parent, current_user),
+            }
+
+    ordered_instructions = sorted(recipe.instructions, key=lambda inst: inst.step_number or 0)
+
     return {
         "id": recipe.id,
         "title": recipe.title,
         "category": recipe.category,
         "owner_id": recipe.owner_id,
+        "owner_username": recipe.owner.public_name if recipe.owner else None,
+        "visibility": recipe.visibility or "public",
+        "share_token": expose_share_token,
+        "parent_recipe_id": recipe.parent_recipe_id,
+        "parent_recipe": parent_info,
+        "variations_count": len(recipe.variations) if recipe.variations is not None else 0,
+        "views": recipe.views or 0,
         "image_url": recipe.image_url,
         "ingredients": [{"item": i.item, "amount": i.amount} for i in recipe.ingredients],
-        "instructions": [inst.instruction_text for inst in recipe.instructions]
+        "instructions": [inst.instruction_text for inst in ordered_instructions],
     }
 
+
 @app.put("/api/recipes/{recipe_id}")
-def edit_recipe(recipe_id: int, recipe_update: RecipeCreate, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+def edit_recipe(
+    recipe_id: int,
+    recipe_update: RecipeCreate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
     recipe = db.query(Recipe).filter(Recipe.id == recipe_id).first()
     if not recipe:
         raise HTTPException(status_code=404, detail="Recipe not found")
-    
+
     if recipe.owner_id != current_user.id and not current_user.is_admin:
         raise HTTPException(status_code=403, detail="Not authorized to edit this recipe")
-    
-    recipe.title = recipe_update.title
-    recipe.category = recipe_update.category
-    
+
+    title, category, cleaned_ingredients, cleaned_instructions = validate_and_clean_recipe_payload(recipe_update)
+    recipe.title = title
+    recipe.category = category
+
+    if recipe_update.visibility is not None:
+        recipe.visibility = normalize_visibility(recipe_update.visibility)
+        if recipe.visibility == "unlisted":
+            ensure_share_token(recipe, db)
+
     if recipe_update.image_url is not None:
         recipe.image_url = recipe_update.image_url
 
-    
-    
     db.query(Ingredient).filter(Ingredient.recipe_id == recipe_id).delete()
     db.query(Instruction).filter(Instruction.recipe_id == recipe_id).delete()
-    
-    for ing in recipe_update.ingredients:
-        db.add(Ingredient(item=ing.item, amount=ing.weight_or_quantity, recipe_id=recipe_id))
 
-    for i, step_text in enumerate(recipe_update.instructions):
-        db.add(Instruction(step_number=i+1, instruction_text=step_text, recipe_id=recipe_id))
+    for item, qty in cleaned_ingredients:
+        db.add(Ingredient(item=item, amount=qty, recipe_id=recipe_id))
+
+    for i, step_text in enumerate(cleaned_instructions):
+        db.add(Instruction(step_number=i + 1, instruction_text=step_text, recipe_id=recipe_id))
 
     db.commit()
-    return {"message": "Recipe updated successfully"}
+    return {
+        "message": "Recipe updated successfully",
+        "visibility": recipe.visibility,
+        "share_token": recipe.share_token,
+    }
 
-@app.delete("/api/recipes/{recipe_id}")
-def delete_recipe(recipe_id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+
+@app.patch("/api/recipes/{recipe_id}/visibility")
+def update_recipe_visibility(
+    recipe_id: int,
+    payload: VisibilityUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
     recipe = db.query(Recipe).filter(Recipe.id == recipe_id).first()
     if not recipe:
         raise HTTPException(status_code=404, detail="Recipe not found")
-    
+
+    if recipe.owner_id != current_user.id and not current_user.is_admin:
+        raise HTTPException(status_code=403, detail="Not authorized to update this recipe")
+
+    recipe.visibility = normalize_visibility(payload.visibility)
+    if recipe.visibility == "unlisted":
+        ensure_share_token(recipe, db)
+
+    db.commit()
+    return {
+        "message": "Visibility updated",
+        "recipe_id": recipe.id,
+        "visibility": recipe.visibility,
+        "share_token": recipe.share_token,
+    }
+
+
+@app.post("/api/recipes/{recipe_id}/fork")
+def fork_recipe(
+    recipe_id: int,
+    share: Optional[str] = None,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    source = db.query(Recipe).filter(Recipe.id == recipe_id).first()
+    if not source:
+        raise HTTPException(status_code=404, detail="Recipe not found")
+
+    if not can_view_recipe(source, current_user, share):
+        raise HTTPException(status_code=403, detail="Not authorized to fork this recipe")
+
+    forked = Recipe(
+        title=source.title,
+        category=source.category,
+        image_url=source.image_url,
+        owner_id=current_user.id,
+        visibility="private",
+        parent_recipe_id=source.id,
+    )
+    db.add(forked)
+    db.commit()
+    db.refresh(forked)
+
+    for ing in source.ingredients:
+        db.add(Ingredient(item=ing.item, amount=ing.amount, recipe_id=forked.id))
+
+    ordered_instructions = sorted(source.instructions, key=lambda inst: inst.step_number or 0)
+    for idx, inst in enumerate(ordered_instructions):
+        db.add(Instruction(step_number=idx + 1, instruction_text=inst.instruction_text, recipe_id=forked.id))
+
+    db.commit()
+    return {
+        "message": "נוצרה גרסה אישית בספרייה שלך",
+        "recipe_id": forked.id,
+        "parent_recipe_id": source.id,
+        "visibility": forked.visibility,
+    }
+
+
+@app.delete("/api/recipes/{recipe_id}")
+def delete_recipe(
+    recipe_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    recipe = db.query(Recipe).filter(Recipe.id == recipe_id).first()
+    if not recipe:
+        raise HTTPException(status_code=404, detail="Recipe not found")
+
     if recipe.owner_id != current_user.id and not current_user.is_admin:
         raise HTTPException(status_code=403, detail="Not authorized to delete this recipe")
-    
+
+    db.query(Recipe).filter(Recipe.parent_recipe_id == recipe_id).update(
+        {"parent_recipe_id": None}, synchronize_session=False
+    )
     db.delete(recipe)
     db.commit()
     return {"message": "Recipe deleted successfully"}
 
+
 @app.post("/api/recipes/{recipe_id}/save")
-def save_recipe(recipe_id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+def save_recipe(
+    recipe_id: int,
+    share: Optional[str] = None,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
     recipe = db.query(Recipe).filter(Recipe.id == recipe_id).first()
     if not recipe:
         raise HTTPException(status_code=404, detail="Recipe not found")
-    
+
+    if not can_view_recipe(recipe, current_user, share):
+        raise HTTPException(status_code=403, detail="מתכון זה הוא אישי ואינו פתוח לשמירה")
+
     if recipe not in current_user.saved_recipes:
         current_user.saved_recipes.append(recipe)
         db.commit()
-    
+
     return {"message": "Recipe saved to your favorites"}
 
+
 @app.delete("/api/recipes/{recipe_id}/save")
-def unsave_recipe(recipe_id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+def unsave_recipe(
+    recipe_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
     recipe = db.query(Recipe).filter(Recipe.id == recipe_id).first()
     if not recipe:
         raise HTTPException(status_code=404, detail="Recipe not found")
-    
+
     if recipe in current_user.saved_recipes:
         current_user.saved_recipes.remove(recipe)
         db.commit()
-        
+
     return {"message": "Recipe removed from your favorites"}
+
 
 @app.get("/api/users/me/saved-recipes")
 def get_saved_recipes(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    accessible_saved = [
+        recipe
+        for recipe in current_user.saved_recipes
+        if recipe.owner_id == current_user.id or recipe.visibility in ("public", "unlisted")
+    ]
     return [
         {
             "id": recipe.id,
             "title": recipe.title,
             "category": recipe.category,
-            "owner_id": recipe.owner_id
+            "owner_id": recipe.owner_id,
+            "visibility": recipe.visibility,
         }
-        for recipe in current_user.saved_recipes
+        for recipe in accessible_saved
     ]
 
 
-from sqlalchemy import desc, asc
+@app.get("/api/users/me/cookbook")
+def get_my_cookbook(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    owned_recipes = (
+        db.query(Recipe)
+        .filter(Recipe.owner_id == current_user.id)
+        .order_by(desc(Recipe.created_at))
+        .all()
+    )
+    saved_ids = {r.id for r in current_user.saved_recipes}
 
-# Increment View Count
+    items = []
+    seen_ids = set()
+
+    for r in owned_recipes:
+        seen_ids.add(r.id)
+        items.append(
+            {
+                "id": r.id,
+                "title": r.title,
+                "category": r.category,
+                "owner_id": r.owner_id,
+                "owner_username": current_user.public_name,
+                "visibility": r.visibility or "private",
+                "share_token": r.share_token,
+                "is_mine": True,
+                "is_saved": r.id in saved_ids,
+                "parent_recipe_id": r.parent_recipe_id,
+                "variations_count": len(r.variations) if r.variations is not None else 0,
+                "image_url": r.image_url,
+                "created_at": r.created_at,
+            }
+        )
+
+    for r in current_user.saved_recipes:
+        if r.id in seen_ids:
+            continue
+        if r.visibility not in ("public", "unlisted"):
+            continue
+        seen_ids.add(r.id)
+        items.append(
+            {
+                "id": r.id,
+                "title": r.title,
+                "category": r.category,
+                "owner_id": r.owner_id,
+                "owner_username": r.owner.public_name if r.owner else None,
+                "visibility": r.visibility,
+                "share_token": r.share_token if r.visibility == "unlisted" else None,
+                "is_mine": False,
+                "is_saved": True,
+                "parent_recipe_id": r.parent_recipe_id,
+                "variations_count": len(r.variations) if r.variations is not None else 0,
+                "image_url": r.image_url,
+                "created_at": r.created_at,
+            }
+        )
+
+    return items
+
+
 @app.post("/api/recipes/{recipe_id}/view")
-def increment_recipe_view(recipe_id: int, db: Session = Depends(get_db)):
+def increment_recipe_view(
+    recipe_id: int,
+    share: Optional[str] = None,
+    db: Session = Depends(get_db),
+    current_user: Optional[User] = Depends(get_optional_current_user),
+):
     recipe = db.query(Recipe).filter(Recipe.id == recipe_id).first()
-    if recipe:
-        # If it doesn't have views yet, set to 0 then add 1
-        if recipe.views is None:
-            recipe.views = 0
-        recipe.views += 1
-        db.commit()
-        return {"message": "View counted!", "new_views": recipe.views}
-    raise HTTPException(status_code=404, detail="Recipe not found")
+    if not recipe:
+        raise HTTPException(status_code=404, detail="Recipe not found")
 
-from fastapi.responses import RedirectResponse
+    if not can_view_recipe(recipe, current_user, share):
+        raise HTTPException(status_code=403, detail="Not authorized")
 
-from starlette.middleware.base import BaseHTTPMiddleware
-from starlette.requests import Request
+    if recipe.views is None:
+        recipe.views = 0
+    recipe.views += 1
+    db.commit()
+    return {"message": "View counted!", "new_views": recipe.views}
+
 
 class CacheControlMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
         response = await call_next(request)
-        # Apply 30-day cache to assets (images, fonts, etc.)
         if request.url.path.startswith("/assets/"):
             response.headers["Cache-Control"] = "public, max-age=2592000, immutable"
         return response
 
+
 app.add_middleware(CacheControlMiddleware)
+
 
 # --- ADMIN DASHBOARD ---
 def get_admin_user(current_user: User = Depends(get_current_user)):
@@ -305,33 +1117,38 @@ def get_admin_user(current_user: User = Depends(get_current_user)):
         raise HTTPException(status_code=403, detail="Admin privileges required")
     return current_user
 
+
 @app.get("/api/admin/recipes")
 def get_admin_recipes(
-    skip: int = 0, limit: int = 50, 
-    search: Optional[str] = None, 
-    category: Optional[str] = None, 
+    skip: int = 0,
+    limit: int = 50,
+    search: Optional[str] = None,
+    category: Optional[str] = None,
+    visibility: Optional[str] = None,
     sort_by: str = "created_at",
     order: str = "desc",
-    db: Session = Depends(get_db), 
-    admin_user: User = Depends(get_admin_user)
+    db: Session = Depends(get_db),
+    admin_user: User = Depends(get_admin_user),
 ):
     query = db.query(Recipe)
-    
+
     if search:
         query = query.filter(Recipe.title.ilike(f"%{search}%"))
     if category and category != "all":
         query = query.filter(Recipe.category == category)
-        
+    if visibility and visibility != "all":
+        query = query.filter(Recipe.visibility == visibility)
+
     if sort_by == "views":
         query = query.order_by(desc(Recipe.views) if order == "desc" else asc(Recipe.views))
     elif sort_by == "title":
         query = query.order_by(desc(Recipe.title) if order == "desc" else asc(Recipe.title))
     else:
         query = query.order_by(desc(Recipe.created_at) if order == "desc" else asc(Recipe.created_at))
-        
+
     total = query.count()
     recipes = query.offset(skip).limit(limit).all()
-    
+
     return {
         "total": total,
         "recipes": [
@@ -339,24 +1156,84 @@ def get_admin_recipes(
                 "id": r.id,
                 "title": r.title,
                 "category": r.category,
+                "visibility": r.visibility or "public",
+                "parent_recipe_id": r.parent_recipe_id,
+                "variations_count": len(r.variations) if r.variations is not None else 0,
                 "views": r.views,
-                "owner": r.owner.username if r.owner else "Unknown",
-                "created_at": r.created_at
-            } for r in recipes
-        ]
+                "owner": r.owner.public_name if r.owner else "Unknown",
+                "created_at": r.created_at,
+            }
+            for r in recipes
+        ],
     }
+
+
+@app.patch("/api/admin/recipes/{recipe_id}/visibility")
+def admin_set_recipe_visibility(
+    recipe_id: int,
+    payload: VisibilityUpdate,
+    db: Session = Depends(get_db),
+    admin_user: User = Depends(get_admin_user),
+):
+    recipe = db.query(Recipe).filter(Recipe.id == recipe_id).first()
+    if not recipe:
+        raise HTTPException(status_code=404, detail="Recipe not found")
+
+    recipe.visibility = normalize_visibility(payload.visibility)
+    if recipe.visibility == "unlisted":
+        ensure_share_token(recipe, db)
+
+    db.commit()
+    return {
+        "message": "Recipe visibility updated by admin",
+        "recipe_id": recipe.id,
+        "visibility": recipe.visibility,
+    }
+
 
 @app.get("/api/admin/users")
 def get_admin_users(db: Session = Depends(get_db), admin_user: User = Depends(get_admin_user)):
-    users = db.query(User).all()
+    users = db.query(User).order_by(asc(User.id)).all()
     return [
         {
             "id": u.id,
             "username": u.username,
-            "is_admin": u.is_admin,
-            "recipe_count": len(u.recipes)
-        } for u in users
+            "email": u.email,
+            "first_name": u.first_name or "",
+            "last_name": u.last_name or "",
+            "display_name": u.display_name or "",
+            "public_name": u.public_name,
+            "auth_provider": u.auth_provider,
+            "is_admin": bool(u.is_admin),
+            "is_active": bool(u.is_active),
+            "created_at": u.created_at,
+            "recipe_count": len(u.recipes),
+        }
+        for u in users
     ]
+
+
+@app.patch("/api/admin/users/{user_id}/active")
+def admin_toggle_user_active(
+    user_id: int,
+    payload: AdminUserStatusUpdate,
+    db: Session = Depends(get_db),
+    admin_user: User = Depends(get_admin_user),
+):
+    user = db.query(User).filter(User.id == user_id).first()
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+    if user.is_admin:
+        raise HTTPException(status_code=403, detail="Cannot suspend an admin user")
+
+    user.is_active = bool(payload.is_active)
+    db.commit()
+    return {
+        "message": "User status updated",
+        "user_id": user.id,
+        "is_active": user.is_active,
+    }
+
 
 @app.delete("/api/admin/users/{user_id}")
 def delete_user(user_id: int, db: Session = Depends(get_db), admin_user: User = Depends(get_admin_user)):
@@ -365,33 +1242,29 @@ def delete_user(user_id: int, db: Session = Depends(get_db), admin_user: User = 
         raise HTTPException(status_code=404, detail="User not found")
     if user.is_admin:
         raise HTTPException(status_code=403, detail="Cannot delete an admin user")
-    
+
     recipes = db.query(Recipe).filter(Recipe.owner_id == user_id).all()
     for r in recipes:
+        db.query(Recipe).filter(Recipe.parent_recipe_id == r.id).update(
+            {"parent_recipe_id": None}, synchronize_session=False
+        )
         db.delete(r)
-    
+
     db.delete(user)
     db.commit()
     return {"message": "User and their recipes deleted successfully"}
 
 
 # --- SERVE FRONTEND ---
-# 1. Get the directory where main.py lives (the backend folder)
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-
-# 2. Go up one level to "cookbook", then into the "frontend" folder
 FRONTEND_DIR = os.path.join(BASE_DIR, "..", "frontend")
 
-# 3. Redirect root to the moved views entrypoint
+
 @app.get("/")
 def root_redirect():
-    return RedirectResponse(url='/views/index.html')
+    return RedirectResponse(url="/views/index.html")
 
-# 4. Serve root-level frontend static files under /static
+
 app.mount("/", StaticFiles(directory=FRONTEND_DIR, html=True), name="frontend")
-
-# 5. Serve the moved view files under /views explicitly
 app.mount("/views", StaticFiles(directory=os.path.join(FRONTEND_DIR, "views"), html=True), name="views")
-
-# 6. Serve static assets folder at /assets
 app.mount("/assets", StaticFiles(directory=os.path.join(FRONTEND_DIR, "assets")), name="assets")

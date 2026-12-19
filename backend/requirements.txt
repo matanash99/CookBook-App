@@ -3,6 +3,8 @@ uvicorn
 sqlalchemy
 python-multipart
 google-genai
+google-auth
+requests
 PyJWT
 passlib
 bcrypt==3.2.2
