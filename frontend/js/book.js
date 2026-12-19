@@ -1,5 +1,12 @@
 import { API_BASE } from './config.js';
+import {
+    escapeHtml,
+    getVisibilityBadgeHTML,
+    shareOrCopyRecipeLink
+} from './utils.js';
 
+let allCookbookRecipes = [];
+let activeLibraryFilter = 'all'; // 'all' | 'mine' | 'saved'
 let binders = {}; // { "CategoryName": [recipe1, recipe2] }
 let currentBinderCategory = null;
 let currentRecipes = [];
@@ -110,11 +117,45 @@ function pushInBook(slotEl, tierEl) {
     }
 }
 
+function rebuildBindersFromFilter() {
+    const filtered = allCookbookRecipes.filter(r => {
+        if (activeLibraryFilter === 'mine') return r.is_mine;
+        if (activeLibraryFilter === 'saved') return !r.is_mine && r.is_saved;
+        return true;
+    });
+
+    binders = {};
+    filtered.forEach(recipe => {
+        const cat = recipe.category || 'כללי';
+        if (!binders[cat]) binders[cat] = [];
+        binders[cat].push(recipe);
+    });
+
+    // Update filter pill counts
+    const filterBar = document.getElementById('library-filter-bar');
+    if (filterBar) {
+        const totalAll = allCookbookRecipes.length;
+        const totalMine = allCookbookRecipes.filter(r => r.is_mine).length;
+        const totalSaved = allCookbookRecipes.filter(r => !r.is_mine && r.is_saved).length;
+
+        const labels = {
+            all: `הכל (${totalAll})`,
+            mine: `המתכונים שלי (${totalMine})`,
+            saved: `שמורים מהקהילה (${totalSaved})`
+        };
+        filterBar.querySelectorAll('.library-filter-pill').forEach(btn => {
+            const key = btn.dataset.filter;
+            if (labels[key]) btn.textContent = labels[key];
+            btn.classList.toggle('active', key === activeLibraryFilter);
+        });
+    }
+}
+
 export async function initLibrary() {
     updateSubtitleForDevice();
     try {
         const token = localStorage.getItem('token');
-        const response = await fetch(`${API_BASE}/users/me/saved-recipes`, {
+        const response = await fetch(`${API_BASE}/users/me/cookbook`, {
             headers: { 'Authorization': `Bearer ${token}` }
         });
 
@@ -123,18 +164,11 @@ export async function initLibrary() {
                 window.location.href = '/views/login.html';
                 return;
             }
-            throw new Error('Failed to fetch recipes');
+            throw new Error('Failed to fetch cookbook');
         }
-        const recipes = await response.json();
+        allCookbookRecipes = await response.json();
 
-        // Group by category
-        binders = {};
-        recipes.forEach(recipe => {
-            const cat = recipe.category || 'כללי';
-            if (!binders[cat]) binders[cat] = [];
-            binders[cat].push(recipe);
-        });
-
+        rebuildBindersFromFilter();
         renderLibrary();
         setupEventListeners();
     } catch (err) {
@@ -323,6 +357,16 @@ function createShelfTier(rowCategories, booksPerRow, emptyMessage = '') {
     return tier;
 }
 
+function getEmptyLibraryMessage() {
+    if (activeLibraryFilter === 'mine') {
+        return 'עדיין לא סרקת או העלית מתכונים משלך. לחץ על "העלאה" כדי לסרוק מתכון משפחתי!';
+    }
+    if (activeLibraryFilter === 'saved') {
+        return 'עדיין לא שמרת מתכונים מהקהילה. חפש במגזין הראשי והוסף לספרייה שלך!';
+    }
+    return 'הספרייה שלך עדיין ריקה. סרוק מתכון משפחתי או שמור מתכונים מהקהילה!';
+}
+
 function renderLibrary() {
     const shelf = document.getElementById('binder-shelf');
     if (!shelf) return;
@@ -335,8 +379,9 @@ function renderLibrary() {
     lastBooksPerRow = booksPerRow;
 
     if (categories.length === 0) {
+        const emptyText = getEmptyLibraryMessage();
         for (let s = 0; s < MIN_SHELF_TIERS; s++) {
-            const msg = s === 0 ? 'עדיין לא שמרת מתכונים. התחל לחקור ולהוסיף לספרייה שלך!' : '';
+            const msg = s === 0 ? emptyText : '';
             shelf.appendChild(createShelfTier([], booksPerRow, msg));
         }
         return;
@@ -358,6 +403,17 @@ function setupEventListeners() {
     listenersInitialized = true;
 
     closeBtn.addEventListener('click', closeBinder);
+
+    const filterBar = document.getElementById('library-filter-bar');
+    if (filterBar) {
+        filterBar.querySelectorAll('.library-filter-pill').forEach(btn => {
+            btn.addEventListener('click', () => {
+                activeLibraryFilter = btn.dataset.filter || 'all';
+                rebuildBindersFromFilter();
+                renderLibrary();
+            });
+        });
+    }
 
     // Tap/click anywhere outside a book on mobile (including iOS Safari) or desktop pushes pulled book back onto shelf
     document.addEventListener('pointerdown', (e) => {
@@ -447,6 +503,19 @@ function turnPage(newIndex) {
     }, 200); // Wait for CSS animation
 }
 
+function renderTocBadges(recipe) {
+    const badges = [];
+    if (recipe.is_mine) {
+        badges.push(getVisibilityBadgeHTML(recipe.visibility || 'private'));
+        if (recipe.parent_recipe_id) {
+            badges.push(`<span class="vis-badge vis-fork"><span class="material-symbols-outlined" style="font-size:13px;">auto_awesome</span>גרסה שלי</span>`);
+        }
+    } else {
+        badges.push(`<span class="vis-badge vis-saved"><span class="material-symbols-outlined" style="font-size:13px;">bookmark</span>שמור${recipe.owner_username ? ` · ${escapeHtml(recipe.owner_username)}` : ''}</span>`);
+    }
+    return badges.join(' ');
+}
+
 async function renderPage() {
     const pageContent = document.getElementById('binder-page-content');
     const dogEar = document.getElementById('page-dog-ear');
@@ -464,7 +533,10 @@ async function renderPage() {
             currentRecipes.forEach((recipe, idx) => {
                 html += `
                     <div class="toc-item" data-index="${idx + 1}">
-                        <span class="recipe-title">${recipe.title}</span>
+                        <span class="recipe-title" style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                            <span>${escapeHtml(recipe.title)}</span>
+                            ${renderTocBadges(recipe)}
+                        </span>
                         <span class="page-num">עמוד ${idx + 1}</span>
                     </div>
                 `;
@@ -484,19 +556,36 @@ async function renderPage() {
         pageContent.innerHTML = '<p>טוען מתכון...</p>';
 
         try {
-            // Fetch full recipe details
             const token = localStorage.getItem('token');
-            const response = await fetch(`${API_BASE}/recipes/${recipeSummary.id}`, {
+            const shareQuery = recipeSummary.share_token ? `?share=${encodeURIComponent(recipeSummary.share_token)}` : '';
+            const response = await fetch(`${API_BASE}/recipes/${recipeSummary.id}${shareQuery}`, {
                 headers: { 'Authorization': `Bearer ${token}` }
             });
             if (!response.ok) throw new Error('Recipe not found');
             const fullRecipe = await response.json();
 
+            const currentUserId = parseInt(localStorage.getItem('user_id'));
+            const isMine = fullRecipe.owner_id === currentUserId;
+
+            let metaBadges = getVisibilityBadgeHTML(fullRecipe.visibility);
+            if (!isMine && fullRecipe.owner_username) {
+                metaBadges += ` <span class="vis-badge vis-saved">מאת ${escapeHtml(fullRecipe.owner_username)}</span>`;
+            }
+            if (fullRecipe.parent_recipe) {
+                const parentAuthor = fullRecipe.parent_recipe.owner_username
+                    ? ` של ${escapeHtml(fullRecipe.parent_recipe.owner_username)}`
+                    : '';
+                metaBadges += ` <span class="vis-badge vis-fork"><span class="material-symbols-outlined" style="font-size:13px;">auto_awesome</span>מבוסס על "${escapeHtml(fullRecipe.parent_recipe.title)}"${parentAuthor}</span>`;
+            }
+
             let html = `
-                <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 30px;">
+                <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 18px; flex-wrap: wrap; gap: 10px;">
                     <div>
-                        <h1 style="font-family: var(--font-serif); font-size: 2.5rem; margin: 0;">${fullRecipe.title}</h1>
-                        <span style="color: #666; font-size: 0.9rem;">עמוד ${currentPageIndex} מתוך ${currentRecipes.length}</span>
+                        <h1 style="font-family: var(--font-serif); font-size: 2.5rem; margin: 0;">${escapeHtml(fullRecipe.title)}</h1>
+                        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-top:6px;">
+                            <span style="color: #666; font-size: 0.9rem;">עמוד ${currentPageIndex} מתוך ${currentRecipes.length}</span>
+                            ${metaBadges}
+                        </div>
                     </div>
                 </div>
             `;
@@ -514,7 +603,7 @@ async function renderPage() {
                                 <li>
                                     <label style="display: flex; align-items: center; gap: 12px; line-height: 1.4;">
                                         <input type="checkbox" style="width: 20px !important; height: 20px !important; margin: 0 !important; padding: 0 !important;">
-                                        <span>${i.amount} ${i.item}</span>
+                                        <span>${escapeHtml(i.amount)} ${escapeHtml(i.item)}</span>
                                     </label>
                                 </li>
                             `).join('')}
@@ -523,17 +612,68 @@ async function renderPage() {
                     <div style="flex: 2; min-width: 300px;">
                         <h3 style="font-family: var(--font-serif); border-bottom: 1px solid #ddd; padding-bottom: 5px;">הוראות הכנה:</h3>
                         <ol style="padding-right: 20px; margin-top: 15px;">
-                            ${fullRecipe.instructions.map(step => `<li style="margin-bottom: 15px; line-height: 1.6;">${step}</li>`).join('')}
+                            ${fullRecipe.instructions.map(step => `<li style="margin-bottom: 15px; line-height: 1.6;">${escapeHtml(step)}</li>`).join('')}
                         </ol>
                     </div>
                 </div>
-                
-                <div style="margin-top: 40px; text-align: center;">
-                    <button class="remove-btn" onclick="turnPage(0)" style="width: auto;">חזור לתוכן העניינים</button>
+
+                <div id="binder-inline-actions" style="margin-top: 36px; display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; align-items: center;">
+                    <button type="button" class="remove-btn" id="binder-toc-btn" style="width: auto;">חזור לתוכן העניינים</button>
+                    ${isMine
+                        ? `<button type="button" class="remove-btn" id="binder-edit-btn" style="width: auto; background: #f1c40f; color: #1a1a1a; border-color: #d4ac0d;">ערוך מתכון</button>
+                           <button type="button" class="remove-btn" id="binder-share-btn" style="width: auto; background: #1f6feb; color: #fff; border-color: #1f6feb;">🔗 שתף עם המשפחה</button>`
+                        : `<button type="button" class="remove-btn" id="binder-fork-btn" style="width: auto; background: #6a1b9a; color: #fff; border-color: #6a1b9a;">✨ צור גרסה משלי</button>`
+                    }
                 </div>
             `;
 
             pageContent.innerHTML = html;
+
+            pageContent.querySelector('#binder-toc-btn')?.addEventListener('click', () => turnPage(0));
+
+            pageContent.querySelector('#binder-edit-btn')?.addEventListener('click', () => {
+                window.location.href = `/views/edit-recipe.html?id=${fullRecipe.id}`;
+            });
+
+            pageContent.querySelector('#binder-share-btn')?.addEventListener('click', async () => {
+                const result = await shareOrCopyRecipeLink({
+                    recipeId: fullRecipe.id,
+                    title: fullRecipe.title,
+                    visibility: fullRecipe.visibility,
+                    shareToken: fullRecipe.share_token,
+                    token
+                });
+                if (result && result.visibility !== fullRecipe.visibility) {
+                    recipeSummary.visibility = result.visibility;
+                    recipeSummary.share_token = result.shareToken;
+                    renderPage();
+                }
+            });
+
+            pageContent.querySelector('#binder-fork-btn')?.addEventListener('click', async (ev) => {
+                const btn = ev.currentTarget;
+                btn.disabled = true;
+                btn.textContent = 'יוצר גרסה...';
+                try {
+                    const forkUrl = `${API_BASE}/recipes/${fullRecipe.id}/fork${shareQuery}`;
+                    const forkRes = await fetch(forkUrl, {
+                        method: 'POST',
+                        headers: { 'Authorization': `Bearer ${token}` }
+                    });
+                    if (forkRes.ok) {
+                        const forked = await forkRes.json();
+                        window.location.href = `/views/edit-recipe.html?id=${forked.recipe_id}`;
+                    } else {
+                        alert('שגיאה ביצירת גרסה אישית.');
+                        btn.disabled = false;
+                        btn.textContent = '✨ צור גרסה משלי';
+                    }
+                } catch {
+                    alert('שגיאת תקשורת.');
+                    btn.disabled = false;
+                    btn.textContent = '✨ צור גרסה משלי';
+                }
+            });
         } catch (err) {
             pageContent.innerHTML = '<p>שגיאה בטעינת המתכון.</p><button onclick="turnPage(0)">חזור</button>';
         }

@@ -1,70 +1,216 @@
 import { API_BASE } from './config.js';
 import { RECIPE_CATEGORIES } from './categories.js';
 import { mountRecipeScanner } from './scanner.js';
-import { appendIngredientRow, appendInstructionRow } from './utils.js';
+import {
+    appendIngredientRow,
+    appendInstructionRow,
+    escapeHtml,
+    getVisibilityBadgeHTML,
+    setupVisibilityController,
+    shareOrCopyRecipeLink
+} from './utils.js';
 
 export async function loadSingleRecipe() {
     const urlParams = new URLSearchParams(window.location.search);
     const recipeId = urlParams.get('id');
+    const shareParam = urlParams.get('share');
     const token = localStorage.getItem('token');
     if (!recipeId) return;
 
-    fetch(`${API_BASE}/recipes/${recipeId}/view`, { method: 'POST' }).catch(e => console.error(e));
+    const shareQuery = shareParam ? `?share=${encodeURIComponent(shareParam)}` : '';
+    const authHeaders = token ? { 'Authorization': `Bearer ${token}` } : {};
+
+    fetch(`${API_BASE}/recipes/${recipeId}/view${shareQuery}`, {
+        method: 'POST',
+        headers: authHeaders
+    }).catch(e => console.error(e));
 
     try {
-        const response = await fetch(`${API_BASE}/recipes/${recipeId}`);
+        const response = await fetch(`${API_BASE}/recipes/${recipeId}${shareQuery}`, {
+            headers: authHeaders
+        });
+
+        if (response.status === 403 || response.status === 404) {
+            const errData = await response.json().catch(() => ({}));
+            document.getElementById('view-title').innerText =
+                response.status === 403 ? 'מתכון אישי 🔒' : 'המתכון לא נמצא';
+            document.getElementById('view-category').innerText =
+                errData.detail || 'אין לך הרשאה לצפות במתכון זה.';
+            return;
+        }
+        if (!response.ok) return;
+
         const recipe = await response.json();
 
         document.getElementById('view-title').innerText = recipe.title;
         document.getElementById('view-category').innerText = recipe.category;
 
+        // Meta row: visibility, author, adaptations count
+        const metaRow = document.getElementById('view-meta-row');
+        if (metaRow) {
+            const chips = [getVisibilityBadgeHTML(recipe.visibility)];
+            if (recipe.owner_username) {
+                chips.push(`<span style="color:#555; font-size:0.9rem;">מאת <strong>${escapeHtml(recipe.owner_username)}</strong></span>`);
+            }
+            if (recipe.variations_count > 0) {
+                const countLabel = recipe.variations_count === 1
+                    ? 'נוצרה גרסה אישית אחת'
+                    : `נוצרו ${recipe.variations_count} גרסאות אישיות`;
+                chips.push(`<span class="vis-badge vis-fork"><span class="material-symbols-outlined" style="font-size:14px;">auto_awesome</span>${countLabel}</span>`);
+            }
+            metaRow.innerHTML = chips.join('');
+        }
+
+        // Lineage banner if forked
+        const lineageBanner = document.getElementById('view-lineage-banner');
+        if (lineageBanner) {
+            if (recipe.parent_recipe) {
+                const parentTitle = escapeHtml(recipe.parent_recipe.title);
+                const parentOwner = recipe.parent_recipe.owner_username
+                    ? ` של <strong>${escapeHtml(recipe.parent_recipe.owner_username)}</strong>`
+                    : '';
+                const parentLink = recipe.parent_recipe.can_view
+                    ? `<a href="/views/view-recipe.html?id=${recipe.parent_recipe.id}">${parentTitle}</a>`
+                    : `<strong>${parentTitle}</strong>`;
+                lineageBanner.innerHTML = `✨ גרסה אישית המבוססת על המתכון ${parentLink}${parentOwner}`;
+                lineageBanner.style.display = 'block';
+            } else {
+                lineageBanner.style.display = 'none';
+                lineageBanner.innerHTML = '';
+            }
+        }
+
         const recipeImage = document.getElementById('view-recipe-image');
         if (recipe.image_url) {
             recipeImage.src = recipe.image_url;
-            recipeImage.style.display = 'block'; 
+            recipeImage.style.display = 'block';
         } else {
-            recipeImage.style.display = 'none'; 
+            recipeImage.style.display = 'none';
         }
 
         const ingList = document.getElementById('view-ingredients');
         ingList.className = 'checklist';
-        ingList.innerHTML = recipe.ingredients.map(i => `<li><label><input type="checkbox"> <span>${i.amount} ${i.item}</span></label></li>`).join('');
+        ingList.innerHTML = recipe.ingredients
+            .map(i => `<li><label><input type="checkbox"> <span>${escapeHtml(i.amount)} ${escapeHtml(i.item)}</span></label></li>`)
+            .join('');
         const instList = document.getElementById('view-instructions');
-        instList.innerHTML = recipe.instructions.map(s => `<li>${s}</li>`).join('');
+        instList.innerHTML = recipe.instructions.map(s => `<li>${escapeHtml(s)}</li>`).join('');
+
         const actionButtons = document.getElementById('action-buttons');
-        actionButtons.innerHTML = ''; 
-        if (!token) return;
-        let isAlreadySaved = false;
-        const savedRes = await fetch(`${API_BASE}/users/me/saved-recipes`, { headers: { 'Authorization': `Bearer ${token}` } });
-        if (savedRes.ok) {
-            const savedData = await savedRes.json();
-            isAlreadySaved = savedData.some(r => r.id === parseInt(recipeId));
+        actionButtons.innerHTML = '';
+
+        if (!token) {
+            const loginToSaveBtn = document.createElement('button');
+            loginToSaveBtn.style.width = 'auto';
+            loginToSaveBtn.style.background = '#2c3e50';
+            loginToSaveBtn.innerText = 'התחבר כדי לשמור לספרייה שלך או ליצור גרסה אישית';
+            loginToSaveBtn.onclick = () => {
+                const nextUrl = encodeURIComponent(window.location.pathname + window.location.search);
+                window.location.href = `/views/login.html?next=${nextUrl}`;
+            };
+            actionButtons.appendChild(loginToSaveBtn);
+            return;
         }
-        const saveBtn = document.createElement('button');
-        saveBtn.style.width = 'auto';
-        saveBtn.style.background = isAlreadySaved ? '#95a5a6' : '#3498db';
-        saveBtn.innerText = isAlreadySaved ? 'הסר מהמתכונים שלי' : 'שמור למתכונים שלי';
-        saveBtn.onclick = async () => {
-            const method = isAlreadySaved ? 'DELETE' : 'POST';
-            const res = await fetch(`${API_BASE}/recipes/${recipeId}/save`, { method, headers: { 'Authorization': `Bearer ${token}` } });
-            if (res.ok) loadSingleRecipe();
-        };
-        actionButtons.appendChild(saveBtn);
+
         const currentUserId = parseInt(localStorage.getItem('user_id'));
         const isAdmin = localStorage.getItem('is_admin') === 'true';
-        if (recipe.owner_id === currentUserId || isAdmin) {
+        const isOwner = recipe.owner_id === currentUserId;
+
+        if (!isOwner) {
+            let isAlreadySaved = false;
+            const savedRes = await fetch(`${API_BASE}/users/me/saved-recipes`, {
+                headers: { 'Authorization': `Bearer ${token}` }
+            });
+            if (savedRes.ok) {
+                const savedData = await savedRes.json();
+                isAlreadySaved = savedData.some(r => r.id === parseInt(recipeId));
+            }
+
+            const saveBtn = document.createElement('button');
+            saveBtn.style.width = 'auto';
+            saveBtn.style.background = isAlreadySaved ? '#95a5a6' : '#3498db';
+            saveBtn.style.borderColor = isAlreadySaved ? '#95a5a6' : '#3498db';
+            saveBtn.innerText = isAlreadySaved ? 'הסר מהספרייה שלי' : '🔖 שמור לספרייה שלי';
+            saveBtn.onclick = async () => {
+                const method = isAlreadySaved ? 'DELETE' : 'POST';
+                const saveUrl = method === 'POST'
+                    ? `${API_BASE}/recipes/${recipeId}/save${shareQuery}`
+                    : `${API_BASE}/recipes/${recipeId}/save`;
+                const res = await fetch(saveUrl, {
+                    method,
+                    headers: { 'Authorization': `Bearer ${token}` }
+                });
+                if (res.ok) loadSingleRecipe();
+            };
+            actionButtons.appendChild(saveBtn);
+        }
+
+        // "Make My Version" (Fork) button — highlighted for community/shared recipes, also available to owners for variations
+        const forkBtn = document.createElement('button');
+        forkBtn.style.cssText = 'background: #6a1b9a; border-color: #6a1b9a; color: white; width: auto;';
+        forkBtn.innerText = isOwner ? '✨ צור וריאציה חדשה' : '✨ צור גרסה משלי';
+        forkBtn.onclick = async () => {
+            forkBtn.disabled = true;
+            forkBtn.innerText = 'יוצר גרסה בספרייה שלך...';
+            try {
+                const res = await fetch(`${API_BASE}/recipes/${recipeId}/fork${shareQuery}`, {
+                    method: 'POST',
+                    headers: { 'Authorization': `Bearer ${token}` }
+                });
+                if (res.ok) {
+                    const forked = await res.json();
+                    window.location.href = `/views/edit-recipe.html?id=${forked.recipe_id}`;
+                } else {
+                    alert('שגיאה ביצירת גרסה אישית.');
+                    forkBtn.disabled = false;
+                    forkBtn.innerText = isOwner ? '✨ צור וריאציה חדשה' : '✨ צור גרסה משלי';
+                }
+            } catch {
+                alert('שגיאת תקשורת.');
+                forkBtn.disabled = false;
+                forkBtn.innerText = isOwner ? '✨ צור וריאציה חדשה' : '✨ צור גרסה משלי';
+            }
+        };
+        actionButtons.appendChild(forkBtn);
+
+        if (isOwner || recipe.visibility !== 'private') {
+            const shareBtn = document.createElement('button');
+            shareBtn.style.cssText = 'background: #1f6feb; border-color: #1f6feb; color: white; width: auto;';
+            shareBtn.innerText = '🔗 שתף עם המשפחה';
+            shareBtn.onclick = async () => {
+                const result = await shareOrCopyRecipeLink({
+                    recipeId: recipe.id,
+                    title: recipe.title,
+                    visibility: recipe.visibility,
+                    shareToken: recipe.share_token || shareParam,
+                    token
+                });
+                if (result && result.visibility !== recipe.visibility) {
+                    const newUrl = `/views/view-recipe.html?id=${recipe.id}&share=${encodeURIComponent(result.shareToken)}`;
+                    window.history.replaceState({}, '', newUrl);
+                    loadSingleRecipe();
+                }
+            };
+            actionButtons.appendChild(shareBtn);
+        }
+
+        if (isOwner || isAdmin) {
             const editBtn = document.createElement('button');
             editBtn.innerText = 'ערוך מתכון';
-            editBtn.style.cssText = "background: #f1c40f; color: black; width: auto; margin-right: 10px;";
+            editBtn.style.cssText = 'background: #f1c40f; border-color: #d4ac0d; color: black; width: auto;';
             editBtn.onclick = () => window.location.href = `/views/edit-recipe.html?id=${recipeId}`;
             actionButtons.appendChild(editBtn);
+
             const delBtn = document.createElement('button');
             delBtn.innerText = 'מחק מתכון';
-            delBtn.style.cssText = "background: #e74c3c; width: auto; margin-right: 10px;";
+            delBtn.style.cssText = 'background: #e74c3c; border-color: #e74c3c; width: auto;';
             delBtn.onclick = async () => {
                 if (confirm('מחק לצמיתות?')) {
-                    const res = await fetch(`${API_BASE}/recipes/${recipeId}`, { method: 'DELETE', headers: { 'Authorization': `Bearer ${token}` } });
-                    if (res.ok) window.location.href = '/views/index.html';
+                    const res = await fetch(`${API_BASE}/recipes/${recipeId}`, {
+                        method: 'DELETE',
+                        headers: { 'Authorization': `Bearer ${token}` }
+                    });
+                    if (res.ok) window.location.href = '/views/my-recipes.html';
                 }
             };
             actionButtons.appendChild(delBtn);
@@ -79,10 +225,26 @@ export async function loadEditRecipePage() {
     if (!recipeId) return window.location.href = '/views/index.html';
     const ingContainer = document.getElementById('edit-ingredients-container');
     const instContainer = document.getElementById('edit-instructions-container');
+
+    const visibilityCtrl = setupVisibilityController({
+        boxId: 'edit-visibility-box',
+        radioName: 'edit-recipe-visibility',
+        titleInputId: 'edit-recipe-title',
+        warningBoxId: 'edit-similar-recipes-warning',
+        excludeId: recipeId,
+        initialVisibility: 'private'
+    });
+
     try {
-        const response = await fetch(`${API_BASE}/recipes/${recipeId}`);
+        const headers = token ? { 'Authorization': `Bearer ${token}` } : {};
+        const response = await fetch(`${API_BASE}/recipes/${recipeId}`, { headers });
+        if (!response.ok) {
+            alert('לא ניתן לטעון את המתכון לעריכה.');
+            window.location.href = '/views/my-recipes.html';
+            return;
+        }
         const recipe = await response.json();
-        
+
         const categorySelect = document.getElementById('edit-recipe-category');
         RECIPE_CATEGORIES.forEach(cat => {
             const opt = document.createElement('option');
@@ -93,6 +255,7 @@ export async function loadEditRecipePage() {
 
         document.getElementById('edit-recipe-title').value = recipe.title;
         categorySelect.value = recipe.category;
+        visibilityCtrl.setVisibility(recipe.visibility || 'private');
         recipe.ingredients.forEach(ing => appendIngredientRow(ingContainer, ing.item, ing.amount));
         recipe.instructions.forEach(step => appendInstructionRow(instContainer, step));
     } catch (e) { console.error(e); }
@@ -110,20 +273,41 @@ export async function loadEditRecipePage() {
 
     document.getElementById('update-recipe-btn').onclick = async () => {
         const updateBtn = document.getElementById('update-recipe-btn');
-        const title = document.getElementById('edit-recipe-title').value;
+        const title = document.getElementById('edit-recipe-title').value.trim();
         const category = document.getElementById('edit-recipe-category').value;
-        
-        const ingredients = Array.from(document.querySelectorAll('#edit-ingredients-container .ingredient-row')).map(row => ({ 
-            item: row.querySelector('.ing-item').value, 
-            weight_or_quantity: row.querySelector('.ing-amount').value 
-        }));
-        const instructions = Array.from(document.querySelectorAll('#edit-instructions-container .instruction-row')).map(row => row.querySelector('.inst-text').value);
+        const visibility = visibilityCtrl.getVisibility();
 
+        if (title.length < 2) return alert('שם המתכון חייב להכיל לפחות 2 תווים.');
+        if (!category) return alert('נא לבחור קטגוריה למתכון.');
+
+        const rawIngredients = Array.from(document.querySelectorAll('#edit-ingredients-container .ingredient-row'))
+            .map(row => ({
+                item: row.querySelector('.ing-item').value.trim(),
+                weight_or_quantity: row.querySelector('.ing-amount').value.trim()
+            }))
+            .filter(ing => ing.item || ing.weight_or_quantity);
+
+        if (rawIngredients.some(ing => !ing.item)) {
+            return alert('לכל שורת מצרך עם כמות חייב להיות גם שם מצרך.');
+        }
+        if (rawIngredients.length === 0) {
+            return alert('יש להוסיף לפחות מצרך אחד למתכון.');
+        }
+
+        const instructions = Array.from(document.querySelectorAll('#edit-instructions-container .instruction-row'))
+            .map(row => row.querySelector('.inst-text').value.trim())
+            .filter(Boolean);
+
+        if (instructions.length === 0) {
+            return alert('יש להוסיף לפחות שלב הכנה אחד למתכון.');
+        }
+
+        const ingredients = rawIngredients;
         const editImageInput = document.getElementById('edit-dish-image-upload');
 
         const sendUpdate = async (base64Image) => {
-            const payload = { title, category, ingredients, instructions };
-            
+            const payload = { title, category, visibility, ingredients, instructions };
+
             if (base64Image) {
                 payload.image_url = base64Image;
             }
@@ -132,22 +316,27 @@ export async function loadEditRecipePage() {
                 updateBtn.innerText = 'מעדכן...';
                 updateBtn.disabled = true;
 
-                const res = await fetch(`${API_BASE}/recipes/${recipeId}`, { 
-                    method: 'PUT', 
-                    headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` }, 
-                    body: JSON.stringify(payload) 
+                const res = await fetch(`${API_BASE}/recipes/${recipeId}`, {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
+                    body: JSON.stringify(payload)
                 });
-                
+
                 if (res.ok) {
-                    window.location.href = `/views/view-recipe.html?id=${recipeId}`;
+                    const updated = await res.json();
+                    const shareParam = (updated.visibility === 'unlisted' && updated.share_token)
+                        ? `&share=${encodeURIComponent(updated.share_token)}`
+                        : '';
+                    window.location.href = `/views/view-recipe.html?id=${recipeId}${shareParam}`;
                 } else {
-                    alert('שגיאה בעדכון המתכון.');
-                    updateBtn.innerText = 'עדכן מתכון';
+                    const errData = await res.json().catch(() => ({}));
+                    alert(errData.detail || 'שגיאה בעדכון המתכון.');
+                    updateBtn.innerText = 'שמור שינויים';
                     updateBtn.disabled = false;
                 }
             } catch (error) {
                 alert('שגיאת תקשורת.');
-                updateBtn.innerText = 'עדכן מתכון';
+                updateBtn.innerText = 'שמור שינויים';
                 updateBtn.disabled = false;
             }
         };

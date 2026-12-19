@@ -32,6 +32,10 @@
         .btn-danger { background: var(--color-accent); border-color: var(--color-accent); color: white; }
         .btn-danger:hover { background: darkred; border-color: darkred; }
         .btn-view { background: #2980b9; border-color: #2980b9; color: white; }
+        .btn-unpublish { background: #7f8c8d; border-color: #7f8c8d; color: white; }
+        .btn-unpublish:hover { background: #5d6d7e; border-color: #5d6d7e; }
+        .btn-publish { background: #27ae60; border-color: #27ae60; color: white; }
+        .btn-publish:hover { background: #1e8449; border-color: #1e8449; }
         
         .pagination { display: flex; gap: 10px; align-items: center; justify-content: center; }
         .pagination button { width: auto; padding: 6px 16px; background: var(--color-secondary); color: var(--color-dark); border: 1px solid #ccc; }
@@ -68,6 +72,12 @@
                     <option value="all">כל הקטגוריות</option>
                     <!-- Filled dynamically -->
                 </select>
+                <select id="admin-visibility">
+                    <option value="all">כל הסטטוסים</option>
+                    <option value="public">🌍 ציבורי בקהילה</option>
+                    <option value="unlisted">🔗 שיתוף בקישור</option>
+                    <option value="private">🔒 אישי</option>
+                </select>
                 <select id="admin-sort">
                     <option value="created_at">תאריך יצירה</option>
                     <option value="views">פופולריות (צפיות)</option>
@@ -82,13 +92,14 @@
                             <th>ID</th>
                             <th>שם המתכון</th>
                             <th>קטגוריה</th>
+                            <th>פרטיות</th>
                             <th>צפיות</th>
                             <th>מעלה</th>
                             <th>פעולות</th>
                         </tr>
                     </thead>
                     <tbody id="admin-recipes-tbody">
-                        <tr><td colspan="6" style="text-align:center;">טוען מתכונים...</td></tr>
+                        <tr><td colspan="7" style="text-align:center;">טוען מתכונים...</td></tr>
                     </tbody>
                 </table>
             </div>
@@ -107,14 +118,15 @@
                     <thead>
                         <tr>
                             <th>ID</th>
-                            <th>שם משתמש</th>
+                            <th>שם תצוגה / שם מלא</th>
+                            <th>אימייל והתחברות</th>
                             <th>סטטוס</th>
-                            <th>מתכונים שהועלו</th>
+                            <th>מתכונים</th>
                             <th>פעולות</th>
                         </tr>
                     </thead>
                     <tbody id="admin-users-tbody">
-                        <tr><td colspan="5" style="text-align:center;">טוען משתמשים...</td></tr>
+                        <tr><td colspan="6" style="text-align:center;">טוען משתמשים...</td></tr>
                     </tbody>
                 </table>
             </div>

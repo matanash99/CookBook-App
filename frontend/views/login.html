@@ -4,32 +4,81 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>התחברות והרשמה</title>
-    <link rel="stylesheet" href="/style.css">
-    <link rel="manifest" href="/manifest.json">
+    <link rel="stylesheet" href="../style.css">
+    <link rel="preload" href="../assets/fonts/DanaYad.woff" as="font" type="font/woff" crossorigin="anonymous">
+    <link rel="manifest" href="../manifest.json">
     <meta name="theme-color" content="#2c3e50">
-    <link rel="icon" type="image/png" href="/assets/favicon.png">
+    <link rel="icon" type="image/png" href="../assets/favicon.png">
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@24,400,0,0" />
+    <script src="https://accounts.google.com/gsi/client" async defer></script>
 </head>
 <body>
 
     <main>
-        <div style="max-width: 400px; margin: 40px auto; padding: 30px; background: white; border-radius: 12px; box-shadow: 0 4px 15px rgba(0,0,0,0.1);">
-            
-            <h2 style="text-align: center; color: var(--primary-color); margin-bottom: 20px;">התחברות</h2>
-            <form id="login-form">
-                <input type="text" id="login-username" placeholder="שם משתמש" required>
-                <input type="password" id="login-password" placeholder="סיסמה" required>
-                <button type="submit" style="margin-top: 10px;">התחבר</button>
-            </form>
+        <div class="auth-card">
+            <div class="auth-brand-header">
+                <h1>ספר המתכונים</h1>
+                <p>שמור מתכונים משפחתיים, סרוק מחברות ושתף עם האהובים עליך</p>
+            </div>
 
-            <hr style="margin: 30px 0; border: 0; border-top: 1px solid #eee;">
+            <!-- Google Sign-In (Rendered automatically when GOOGLE_CLIENT_ID is configured) -->
+            <div id="google-signin-section" class="google-signin-section">
+                <div id="google-btn-slot" class="google-btn-slot"></div>
+                <div class="auth-divider">או באמצעות אימייל</div>
+            </div>
 
-            <h2 style="text-align: center; color: var(--primary-color); margin-bottom: 20px;">אין לך חשבון? הרשם</h2>
-            <form id="register-form">
-                <input type="text" id="register-username" placeholder="שם משתמש חדש" required>
-                <input type="password" id="register-password" placeholder="סיסמה חדשה" required>
-                <button type="submit" style="background: var(--primary-color); margin-top: 10px;">צור חשבון</button>
-            </form>
-            
+            <!-- Clean Segmented Tabs -->
+            <div class="auth-tabs" role="tablist">
+                <button type="button" class="auth-tab-btn active" data-auth-tab="login-panel" role="tab" aria-selected="true">התחברות</button>
+                <button type="button" class="auth-tab-btn" data-auth-tab="register-panel" role="tab" aria-selected="false">הרשמה</button>
+            </div>
+
+            <div id="auth-feedback-banner" class="auth-feedback-banner"></div>
+
+            <!-- LOGIN PANEL -->
+            <div id="login-panel" class="auth-panel active">
+                <form id="login-form" novalidate>
+                    <input type="text" id="login-identifier" placeholder="אימייל (או שם משתמש קיים)" autocomplete="username" required>
+                    <div class="password-input-wrap">
+                        <input type="password" id="login-password" placeholder="סיסמה" autocomplete="current-password" required>
+                        <button type="button" class="pw-toggle-btn" data-toggle-pw="login-password" aria-label="הצג סיסמה">
+                            <span class="material-symbols-outlined" style="font-size:20px;">visibility</span>
+                        </button>
+                    </div>
+                    <button type="submit" id="login-submit-btn" style="margin-top: 14px; border-radius: 6px;">התחבר</button>
+                </form>
+            </div>
+
+            <!-- REGISTER PANEL -->
+            <div id="register-panel" class="auth-panel">
+                <form id="register-form" novalidate>
+                    <div class="auth-name-grid">
+                        <input type="text" id="register-first-name" placeholder="שם פרטי *" autocomplete="given-name" maxlength="40" required>
+                        <input type="text" id="register-last-name" placeholder="שם משפחה *" autocomplete="family-name" maxlength="40" required>
+                    </div>
+
+                    <input type="text" id="register-display-name" placeholder="שם המטבח לתצוגה (אופציונלי, למשל: המטבח של רחל)" maxlength="50">
+                    <p class="auth-hint-text">יוצג על מתכונים שתעלה (אם יישאר ריק יוצג שמך המלא). האימייל שלך לעולם לא יוצג לציבור.</p>
+
+                    <input type="email" id="register-email" placeholder="כתובת אימייל *" autocomplete="email" maxlength="120" required>
+
+                    <div class="password-input-wrap">
+                        <input type="password" id="register-password" placeholder="סיסמה (לפחות 8 תווים) *" autocomplete="new-password" required>
+                        <button type="button" class="pw-toggle-btn" data-toggle-pw="register-password" aria-label="הצג סיסמה">
+                            <span class="material-symbols-outlined" style="font-size:20px;">visibility</span>
+                        </button>
+                    </div>
+
+                    <div class="password-input-wrap">
+                        <input type="password" id="register-confirm-password" placeholder="אימות סיסמה *" autocomplete="new-password" required>
+                        <button type="button" class="pw-toggle-btn" data-toggle-pw="register-confirm-password" aria-label="הצג סיסמה">
+                            <span class="material-symbols-outlined" style="font-size:20px;">visibility</span>
+                        </button>
+                    </div>
+
+                    <button type="submit" id="register-submit-btn" style="margin-top: 14px; border-radius: 6px;">צור חשבון והיכנס</button>
+                </form>
+            </div>
         </div>
     </main>
 
@@ -45,4 +94,3 @@
     </script>
 </body>
 </html>
-

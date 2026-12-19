@@ -43,6 +43,39 @@
         <select id="edit-recipe-category" required>
             <option value="" disabled selected>בחר קטגוריה...</option>
         </select>
+
+        <div class="visibility-selector-box" id="edit-visibility-box">
+            <span class="visibility-selector-label">פרטיות ושיתוף המתכון:</span>
+            <div class="visibility-options">
+                <label class="visibility-option selected" data-vis="private">
+                    <input type="radio" name="edit-recipe-visibility" value="private" checked>
+                    <span class="visibility-option-header">
+                        <span class="material-symbols-outlined" style="font-size:18px;">lock</span>
+                        אישי
+                    </span>
+                    <span class="visibility-option-desc">בספרייה האישית שלך בלבד.</span>
+                </label>
+
+                <label class="visibility-option" data-vis="unlisted">
+                    <input type="radio" name="edit-recipe-visibility" value="unlisted">
+                    <span class="visibility-option-header">
+                        <span class="material-symbols-outlined" style="font-size:18px;">link</span>
+                        שיתוף בקישור
+                    </span>
+                    <span class="visibility-option-desc">לבעלי קישור בלבד (מוסתר מהמאגר הציבורי).</span>
+                </label>
+
+                <label class="visibility-option" data-vis="public">
+                    <input type="radio" name="edit-recipe-visibility" value="public">
+                    <span class="visibility-option-header">
+                        <span class="material-symbols-outlined" style="font-size:18px;">public</span>
+                        ציבורי בקהילה
+                    </span>
+                    <span class="visibility-option-desc">גלוי לכולם במגזין המתכונים הציבורי.</span>
+                </label>
+            </div>
+            <div id="edit-similar-recipes-warning" class="similar-recipes-warning"></div>
+        </div>
         
         <div style="margin-top: 20px;">
             <h3>מצרכים:</h3>

@@ -6,6 +6,7 @@ import { loadCategoriesPage, loadMyRecipesPage, loadTop10Page, loadRecentPage } 
 import { setupSearch } from './search.js';
 import { initLibrary } from './book.js';
 import { setupAdminDashboard } from './admin.js';
+import { loadProfilePage } from './profile.js';
 
 document.addEventListener('DOMContentLoaded', () => {
     // 1. Authentication Check & Top Nav Setup
@@ -48,5 +49,9 @@ document.addEventListener('DOMContentLoaded', () => {
     
     if (document.getElementById('admin-main')) {
         setupAdminDashboard();
+    }
+
+    if (document.getElementById('profile-main')) {
+        loadProfilePage();
     }
 });
