@@ -1,5 +1,6 @@
 import json
 import os
+import time
 
 from fastapi import HTTPException
 from dotenv import load_dotenv
@@ -25,33 +26,62 @@ def process_recipe_image(image_bytes: bytes) -> dict:
     Do not add markdown formatting or explanations. Output Hebrew text only.
     """
 
-    try:
-        response = client.models.generate_content(
-            model="gemini-3.5-flash-lite",
-            contents=[image_part, prompt],
-            config=types.GenerateContentConfig(
-                response_mime_type="application/json",
-                temperature=0.1
+    config = types.GenerateContentConfig(
+        response_mime_type="application/json",
+        temperature=0.1
+    )
+
+    attempts = [
+        ("gemini-3.5-flash-lite", 1.5),
+        ("gemini-3.5-flash-lite", 2.0),
+        ("gemini-2.5-flash", 0),
+    ]
+
+    last_error_msg = ""
+
+    for idx, (model_name, retry_delay) in enumerate(attempts):
+        try:
+            response = client.models.generate_content(
+                model=model_name,
+                contents=[image_part, prompt],
+                config=config
             )
+            return json.loads(response.text)
+        except Exception as e:
+            error_msg = str(e)
+            print(f"SCAN ATTEMPT {idx + 1}/{len(attempts)} ({model_name}) ERROR: {error_msg}")
+
+            is_overload = (
+                "502" in error_msg
+                or "503" in error_msg
+                or "UNAVAILABLE" in error_msg.upper()
+            )
+
+            # Don't overwrite a real 503 error if the fallback model happens to return 404
+            if not (idx == len(attempts) - 1 and "404" in error_msg and last_error_msg):
+                last_error_msg = error_msg
+
+            if is_overload and idx < len(attempts) - 1:
+                if retry_delay > 0:
+                    time.sleep(retry_delay)
+                continue
+            break
+
+    print(f"CRITICAL SCAN ERROR: {last_error_msg}")
+
+    # If the error is about the Google limit (429)
+    if "429" in last_error_msg or "quota" in last_error_msg.lower():
+        raise HTTPException(
+            status_code=429,
+            detail="עומס רגעי בשירות הסריקה או הגעה למכסת הבטיחות. נסה שוב בעוד מספר שניות."
         )
-        return json.loads(response.text)
-    except Exception as e:
-        error_msg = str(e)
-        print(f"CRITICAL SCAN ERROR: {error_msg}")
-        
-        # If the error is about the Google limit (429)
-        if "429" in error_msg or "quota" in error_msg.lower():
-            raise HTTPException(
-                status_code=429, 
-                detail="עומס רגעי בשירות הסריקה או הגעה למכסת הבטיחות. נסה שוב בעוד מספר שניות."
-            )
-            
-        # NEW: If Google's servers choke (502 or 503)
-        if "502" in error_msg or "503" in error_msg:
-            raise HTTPException(
-                status_code=502,
-                detail="השרתים של גוגל עמוסים כרגע. אנא המתן 30 שניות ונסה שוב."
-            )
-        
-        # If it's any other error
-        raise HTTPException(status_code=500, detail=f"שגיאה בסריקה: {error_msg}")
+
+    # Return 503 (NOT 502, because Cloudflare hijacks 502 responses with its HTML Bad Gateway page)
+    if "502" in last_error_msg or "503" in last_error_msg or "UNAVAILABLE" in last_error_msg.upper():
+        raise HTTPException(
+            status_code=503,
+            detail="השרתים של גוגל עמוסים כרגע. אנא המתן 30 שניות ונסה שוב."
+        )
+
+    # If it's any other error
+    raise HTTPException(status_code=500, detail="שגיאה בסריקת המתכון. אנא נסה שוב.")

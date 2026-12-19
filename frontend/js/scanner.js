@@ -108,12 +108,18 @@ export function mountRecipeScanner(containerSelectorOrEl, {
             });
 
             if (!response.ok) {
+                if (response.status === 401) {
+                    throw new Error('ההתחברות פגה תוקף. אנא התחבר מחדש לחשבון.');
+                }
                 const errorText = await response.text();
                 let errorData;
                 try {
                     errorData = JSON.parse(errorText);
                 } catch {
-                    throw new Error(errorText || 'שגיאת שרת פנימית (500)');
+                    if (errorText && errorText.trim().startsWith('<')) {
+                        throw new Error(`השרת או שירות הסריקה עמוסים כרגע (שגיאה ${response.status}). אנא נסה שוב בעוד מספר שניות.`);
+                    }
+                    throw new Error(errorText || `שגיאת שרת פנימית (${response.status})`);
                 }
                 throw new Error(errorData?.detail || 'שגיאה לא ידועה בסריקה');
             }
