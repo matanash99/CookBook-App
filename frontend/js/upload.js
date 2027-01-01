@@ -35,15 +35,36 @@ export function setupUpload() {
         initialVisibility: 'private'
     });
 
+    function applyDraftMetadata(data, { overwrite = false } = {}) {
+        const titleInput = document.getElementById('recipe-title');
+        if (titleInput && (overwrite || !titleInput.value.trim())) {
+            const draftTitle = (data.title || '').trim();
+            if (draftTitle || overwrite) {
+                titleInput.value = draftTitle;
+                titleInput.dispatchEvent(new Event('input', { bubbles: true }));
+            }
+        }
+
+        if (categorySelect && (overwrite || !categorySelect.value)) {
+            const draftCategory = (data.category || '').trim();
+            if (RECIPE_CATEGORIES.includes(draftCategory)) {
+                categorySelect.value = draftCategory;
+            } else if (overwrite) {
+                categorySelect.value = '';
+            }
+        }
+    }
+
     function appendScannedData(data) {
-        data.ingredients.forEach(ing => appendIngredientRow(ingredientsContainer, ing.item, ing.weight_or_quantity));
-        data.instructions.forEach(inst => appendInstructionRow(instructionsContainer, inst));
+        (data.ingredients || []).forEach(ing => appendIngredientRow(ingredientsContainer, ing.item, ing.weight_or_quantity));
+        (data.instructions || []).forEach(inst => appendInstructionRow(instructionsContainer, inst));
     }
 
     function populateReviewSection(data) {
         ingredientsContainer.innerHTML = '';
         instructionsContainer.innerHTML = '';
         visibilityCtrl.setVisibility('private');
+        applyDraftMetadata(data, { overwrite: true });
         appendScannedData(data);
     }
 
@@ -61,6 +82,7 @@ export function setupUpload() {
         labelText: 'המשך סריקה מתמונה נוספת',
         buttonText: 'סרוק המשך בעזרת AI',
         onScanSuccess: (data) => {
+            applyDraftMetadata(data, { overwrite: false });
             appendScannedData(data);
         }
     });
@@ -139,10 +161,7 @@ export function setupUpload() {
 
                     if (response.ok) {
                         const newRecipe = await response.json();
-                        const shareParam = (newRecipe.visibility === 'unlisted' && newRecipe.share_token)
-                            ? `&share=${encodeURIComponent(newRecipe.share_token)}`
-                            : '';
-                        window.location.href = `/views/view-recipe.html?id=${newRecipe.recipe_id}${shareParam}`;
+                        window.location.href = `/views/my-recipes.html?recipe=${encodeURIComponent(newRecipe.recipe_id)}&saved=1`;
                     } else {
                         const errData = await response.json().catch(() => ({}));
                         alert(errData.detail || 'שגיאה בשמירת המתכון.');

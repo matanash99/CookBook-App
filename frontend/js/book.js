@@ -2,7 +2,8 @@ import { API_BASE } from './config.js';
 import {
     escapeHtml,
     getVisibilityBadgeHTML,
-    shareOrCopyRecipeLink
+    shareOrCopyRecipeLink,
+    showToast
 } from './utils.js';
 
 let allCookbookRecipes = [];
@@ -14,6 +15,8 @@ let currentPageIndex = 0; // 0 = TOC, 1 = recipe[0], 2 = recipe[1]...
 let listenersInitialized = false;
 let lastBooksPerRow = 0;
 let activePulledSlot = null;
+let savedLibraryScrollY = 0;
+let binderHistoryPushed = false;
 
 // Rich editorial cloth/leather hardcover colors
 const COVER_COLORS = [
@@ -171,6 +174,7 @@ export async function initLibrary() {
         rebuildBindersFromFilter();
         renderLibrary();
         setupEventListeners();
+        handleInitialLibraryRoute();
     } catch (err) {
         console.error('Error loading library', err);
         document.getElementById('binder-shelf').innerHTML = '<div class="bookcase-empty">שגיאה בטעינת הקלסרים.</div>';
@@ -402,7 +406,18 @@ function setupEventListeners() {
     if (!closeBtn) return;
     listenersInitialized = true;
 
-    closeBtn.addEventListener('click', closeBinder);
+    closeBtn.addEventListener('click', () => closeBinder());
+
+    window.addEventListener('popstate', (e) => {
+        const params = new URLSearchParams(window.location.search);
+        const binderCat = e.state?.category || params.get('binder');
+        if (binderCat && binders[binderCat]) {
+            binderHistoryPushed = false;
+            openBinder(binderCat, { initialPageIndex: 0, pushHistory: false });
+        } else if (currentBinderCategory) {
+            closeBinder({ fromPopState: true });
+        }
+    });
 
     const filterBar = document.getElementById('library-filter-bar');
     if (filterBar) {
@@ -464,24 +479,97 @@ function setupEventListeners() {
     });
 }
 
-function openBinder(category) {
+function handleInitialLibraryRoute() {
+    if ('scrollRestoration' in history) {
+        history.scrollRestoration = 'manual';
+    }
+
+    const params = new URLSearchParams(window.location.search);
+    const recipeIdParam = parseInt(params.get('recipe') || '', 10);
+    const wasJustSaved = params.get('saved') === '1';
+    const binderParam = params.get('binder');
+
+    if (!Number.isNaN(recipeIdParam)) {
+        const targetRecipe = allCookbookRecipes.find(r => r.id === recipeIdParam);
+        if (targetRecipe) {
+            const cat = targetRecipe.category || 'כללי';
+            const catRecipes = binders[cat] || [];
+            const idx = catRecipes.findIndex(r => r.id === recipeIdParam);
+
+            savedLibraryScrollY = 0;
+            sessionStorage.setItem('myLibraryScrollY', '0');
+            history.replaceState({ view: 'library' }, '', window.location.pathname);
+
+            openBinder(cat, {
+                initialPageIndex: idx >= 0 ? idx + 1 : 0,
+                pushHistory: true
+            });
+
+            if (wasJustSaved) {
+                showToast('המתכון נשמר בספרייה שלך!');
+            }
+            return;
+        }
+    }
+
+    if (binderParam && binders[binderParam]) {
+        savedLibraryScrollY = parseInt(sessionStorage.getItem('myLibraryScrollY') || '0', 10) || 0;
+        openBinder(binderParam, { initialPageIndex: 0, pushHistory: false });
+        return;
+    }
+
+    history.replaceState({ view: 'library' }, '', window.location.pathname);
+}
+
+function openBinder(category, { initialPageIndex = 0, pushHistory = true } = {}) {
+    if (!binders[category]) return;
+
+    const libraryView = document.getElementById('library-view');
+    if (libraryView && libraryView.style.display !== 'none') {
+        savedLibraryScrollY = window.scrollY;
+        sessionStorage.setItem('myLibraryScrollY', String(savedLibraryScrollY));
+    }
+
     currentBinderCategory = category;
     currentRecipes = binders[category];
-    currentPageIndex = 0;
+    currentPageIndex = (initialPageIndex >= 0 && initialPageIndex <= currentRecipes.length)
+        ? initialPageIndex
+        : 0;
 
     document.getElementById('open-book-title').textContent = category;
     document.getElementById('book-search').value = '';
 
     document.getElementById('library-view').style.display = 'none';
     document.getElementById('open-book-view').style.display = 'block';
+    window.scrollTo(0, 0);
+
+    if (pushHistory) {
+        const url = new URL(window.location.href);
+        url.searchParams.delete('recipe');
+        url.searchParams.delete('saved');
+        url.searchParams.set('binder', category);
+        history.pushState({ view: 'binder', category }, '', url.pathname + url.search);
+        binderHistoryPushed = true;
+    }
 
     renderPage();
 }
 
-function closeBinder() {
+function closeBinder({ fromPopState = false } = {}) {
+    if (!fromPopState && binderHistoryPushed) {
+        binderHistoryPushed = false;
+        history.back();
+        return;
+    }
+
+    binderHistoryPushed = false;
     currentBinderCategory = null;
     document.getElementById('open-book-view').style.display = 'none';
     document.getElementById('library-view').style.display = 'block';
+
+    if (!fromPopState) {
+        history.replaceState({ view: 'library' }, '', window.location.pathname);
+    }
 
     const shelf = document.getElementById('binder-shelf');
     if (shelf && Object.keys(binders).length > 0) {
@@ -490,6 +578,10 @@ function closeBinder() {
             renderLibrary();
         }
     }
+
+    const targetY = savedLibraryScrollY || parseInt(sessionStorage.getItem('myLibraryScrollY') || '0', 10) || 0;
+    window.scrollTo(0, targetY);
+    requestAnimationFrame(() => window.scrollTo(0, targetY));
 }
 
 function turnPage(newIndex) {

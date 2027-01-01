@@ -275,3 +275,179 @@ export function appendInstructionRow(container, text = '') {
     row.append(textarea, removeBtn);
     container.appendChild(row);
 }
+
+const NON_KEYBOARD_INPUT_TYPES = new Set([
+    'button', 'checkbox', 'color', 'file', 'hidden',
+    'image', 'radio', 'range', 'reset', 'submit'
+]);
+
+function isTextEntryElement(el) {
+    if (!el || !(el instanceof HTMLElement)) return false;
+    if (el.isContentEditable) return true;
+    const tag = el.tagName;
+    if (tag === 'TEXTAREA') return true;
+    if (tag === 'INPUT') {
+        const type = (el.getAttribute('type') || 'text').toLowerCase();
+        return !NON_KEYBOARD_INPUT_TYPES.has(type) && !el.readOnly && !el.disabled;
+    }
+    return false;
+}
+
+function isKeyboardOrPickerControl(el) {
+    if (isTextEntryElement(el)) return true;
+    return Boolean(el instanceof HTMLElement && el.tagName === 'SELECT' && !el.disabled);
+}
+
+function keepsKeyboardOpen(target) {
+    if (!(target instanceof Element)) return false;
+
+    const directField = target.closest('input, textarea, select, [contenteditable="true"]');
+    if (directField) {
+        return isKeyboardOrPickerControl(directField);
+    }
+
+    const label = target.closest('label');
+    if (label && label.control && isKeyboardOrPickerControl(label.control)) {
+        return true;
+    }
+
+    // Keep keyboard open when toggling password visibility
+    if (target.closest('[data-toggle-pw], .pw-toggle-btn')) {
+        return true;
+    }
+
+    return false;
+}
+
+let mobileKeyboardUXInitialized = false;
+
+/**
+ * 1. Closes the virtual keyboard on iOS & Android when tapping outside text inputs
+ *    without interfering with scrolling or shifting interactive click targets.
+ * 2. Keeps `.mobile-bottom-nav` anchored right above the virtual keyboard when open.
+ */
+export function setupMobileKeyboardUX() {
+    if (mobileKeyboardUXInitialized) return;
+    mobileKeyboardUXInitialized = true;
+
+    let touchStartX = 0;
+    let touchStartY = 0;
+    let touchMoved = false;
+
+    document.addEventListener('touchstart', (e) => {
+        if (e.touches.length !== 1) {
+            touchMoved = true;
+            return;
+        }
+        touchStartX = e.touches[0].clientX;
+        touchStartY = e.touches[0].clientY;
+        touchMoved = false;
+    }, { passive: true });
+
+    document.addEventListener('touchmove', (e) => {
+        if (touchMoved || e.touches.length !== 1) return;
+        const dx = e.touches[0].clientX - touchStartX;
+        const dy = e.touches[0].clientY - touchStartY;
+        if (Math.hypot(dx, dy) > 10) {
+            touchMoved = true;
+        }
+    }, { passive: true });
+
+    document.addEventListener('touchend', (e) => {
+        if (touchMoved) return;
+        const active = document.activeElement;
+        if (!isKeyboardOrPickerControl(active)) return;
+
+        const target = e.target;
+        if (keepsKeyboardOpen(target)) return;
+
+        // Defer blurring for interactive elements until 'click' so layout shifts
+        // (such as the raised navbar dropping) never cause WebKit's synthesized click to miss.
+        if (target instanceof Element && target.closest('button, a, label, summary, [role="button"], .toc-item, .recipe-card, .book-slot')) {
+            return;
+        }
+
+        active.blur();
+    }, { passive: true });
+
+    document.addEventListener('click', (e) => {
+        const active = document.activeElement;
+        if (!isKeyboardOrPickerControl(active)) return;
+        if (keepsKeyboardOpen(e.target)) return;
+        active.blur();
+    });
+
+    const nav = document.querySelector('.mobile-bottom-nav');
+    if (!nav || !window.visualViewport) return;
+
+    const vv = window.visualViewport;
+    let rafId = 0;
+    let keyboardActive = false;
+
+    const syncNavbarWithViewport = () => {
+        rafId = 0;
+        if (window.innerWidth > 768) {
+            if (keyboardActive) {
+                keyboardActive = false;
+                nav.style.transform = '';
+                nav.style.webkitTransform = '';
+                nav.classList.remove('keyboard-open');
+                document.documentElement.style.setProperty('--keyboard-offset', '0px');
+            }
+            return;
+        }
+
+        // Untransformed layout-viewport bottom of `position: fixed; bottom: 0`
+        const layoutHeight = nav.offsetTop + nav.offsetHeight;
+        const visualKeyboardHeight = Math.max(0, Math.round(layoutHeight - vv.height));
+        const navTranslateUp = Math.max(0, Math.round(layoutHeight - (vv.offsetTop + vv.height)));
+
+        const screenDelta = window.screen?.height ? (window.screen.height - vv.height) : 0;
+        const hasFocusedInput = isKeyboardOrPickerControl(document.activeElement);
+
+        // Visual-viewport keyboard mode (iOS Safari/PWA & browsers that don't shrink layout viewport)
+        const isVisualKeyboardOpen = (hasFocusedInput && visualKeyboardHeight > 80)
+            || (keyboardActive && visualKeyboardHeight > 80);
+
+        // Layout-viewport keyboard mode (Android with interactive-widget=resizes-content)
+        const isLayoutKeyboardOpen = hasFocusedInput && visualKeyboardHeight <= 80 && screenDelta > 220;
+
+        if (isVisualKeyboardOpen) {
+            keyboardActive = true;
+            const transformValue = `translate3d(0, -${navTranslateUp}px, 0)`;
+            nav.style.webkitTransform = transformValue;
+            nav.style.transform = transformValue;
+            nav.classList.add('keyboard-open');
+            document.documentElement.style.setProperty('--keyboard-offset', `${visualKeyboardHeight}px`);
+        } else {
+            keyboardActive = false;
+            nav.style.webkitTransform = 'translateZ(0)';
+            nav.style.transform = 'translateZ(0)';
+            nav.classList.toggle('keyboard-open', isLayoutKeyboardOpen);
+            document.documentElement.style.setProperty('--keyboard-offset', '0px');
+        }
+    };
+
+    const scheduleSync = () => {
+        if (!rafId) {
+            rafId = requestAnimationFrame(syncNavbarWithViewport);
+        }
+    };
+
+    vv.addEventListener('resize', scheduleSync);
+    vv.addEventListener('scroll', scheduleSync);
+    window.addEventListener('resize', scheduleSync, { passive: true });
+    window.addEventListener('scroll', scheduleSync, { passive: true });
+
+    document.addEventListener('focusin', () => {
+        scheduleSync();
+        setTimeout(scheduleSync, 100);
+        setTimeout(scheduleSync, 300);
+    });
+
+    document.addEventListener('focusout', () => {
+        scheduleSync();
+        setTimeout(scheduleSync, 100);
+        setTimeout(scheduleSync, 320);
+    });
+}

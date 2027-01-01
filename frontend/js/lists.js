@@ -3,6 +3,32 @@ import { createRecipeCard, goToRecipe } from './utils.js';
 import { RECIPE_CATEGORIES } from './categories.js';
 
 let allRecipes = [];
+let isGridShowingSearchResults = false;
+let savedMagazineScrollY = 0;
+let currentOpenCategory = null;
+let categoryHistoryPushed = false;
+let categoryNavListenersAttached = false;
+
+const MAG_SCROLL_STORAGE_KEY = 'cookbook_mag_scroll_y';
+const CAT_STATE_STORAGE_KEY = 'cookbook_cat_scroll_state';
+
+function restoreScrollY(y) {
+    const target = Math.max(0, Number(y) || 0);
+    window.scrollTo(0, target);
+    requestAnimationFrame(() => {
+        window.scrollTo(0, target);
+    });
+}
+
+function persistOpenCategoryState() {
+    if (!currentOpenCategory) return;
+    const scopedInput = document.getElementById('scoped-search');
+    sessionStorage.setItem(CAT_STATE_STORAGE_KEY, JSON.stringify({
+        category: currentOpenCategory,
+        scrollY: window.scrollY,
+        query: scopedInput ? scopedInput.value : ''
+    }));
+}
 
 function renderFilteredRecipes(recipesToDisplay, container) {
     const currentUserId = parseInt(localStorage.getItem('user_id'));
@@ -24,12 +50,14 @@ function handleGlobalSearch() {
     
     const results = allRecipes.filter(r => r.title.toLowerCase().includes(query) || r.category.toLowerCase().includes(query));
     magazineGrid.innerHTML = '';
+    isGridShowingSearchResults = true;
     renderFilteredRecipes(results, magazineGrid);
 }
 
 function renderMagazineGrid() {
     const magazineGrid = document.getElementById('magazine-grid');
     magazineGrid.innerHTML = '';
+    isGridShowingSearchResults = false;
     
     RECIPE_CATEGORIES.forEach(category => {
         const card = document.createElement('div');
@@ -115,10 +143,31 @@ function renderMagazineGrid() {
 
 let recipesFetchPromise = null;
 
-async function openCategoryView(category) {
-    document.getElementById('magazine-home-view').style.display = 'none';
-    document.getElementById('category-view').style.display = 'block';
-    window.scrollTo(0, 0);
+async function openCategoryView(category, { pushHistory = true, restoreCategoryState = false } = {}) {
+    const magazineHomeView = document.getElementById('magazine-home-view');
+    const categoryView = document.getElementById('category-view');
+    if (!magazineHomeView || !categoryView) return;
+
+    if (magazineHomeView.style.display !== 'none' && !restoreCategoryState) {
+        savedMagazineScrollY = window.scrollY;
+        sessionStorage.setItem(MAG_SCROLL_STORAGE_KEY, String(savedMagazineScrollY));
+    }
+
+    currentOpenCategory = category;
+    magazineHomeView.style.display = 'none';
+    categoryView.style.display = 'block';
+
+    if (!restoreCategoryState) {
+        sessionStorage.removeItem(CAT_STATE_STORAGE_KEY);
+        window.scrollTo(0, 0);
+    }
+
+    if (pushHistory) {
+        const url = new URL(window.location.href);
+        url.searchParams.set('category', category);
+        history.pushState({ view: 'category', category }, '', url.pathname + url.search);
+        categoryHistoryPushed = true;
+    }
     
     const safeCatName = category.replace(/ /g, '-');
     document.getElementById('category-banner').style.backgroundImage = `url('../assets/categories/${safeCatName}.svg')`;
@@ -129,12 +178,37 @@ async function openCategoryView(category) {
         listContainer.innerHTML = '<p>טוען מתכונים...</p>';
         await recipesFetchPromise;
     }
+
+    // Abort if user navigated back before recipes finished loading
+    if (currentOpenCategory !== category) return;
     
     const categoryRecipes = allRecipes.filter(r => r.category === category);
-    renderFilteredRecipes(categoryRecipes, listContainer);
-    
     const scopedSearch = document.getElementById('scoped-search');
-    scopedSearch.value = '';
+
+    let restoredQuery = '';
+    let restoredScrollY = 0;
+    if (restoreCategoryState) {
+        try {
+            const savedState = JSON.parse(sessionStorage.getItem(CAT_STATE_STORAGE_KEY) || 'null');
+            if (savedState && savedState.category === category) {
+                restoredQuery = savedState.query || '';
+                restoredScrollY = Number(savedState.scrollY) || 0;
+            }
+        } catch {
+            // ignore corrupted sessionStorage entry
+        }
+    }
+
+    scopedSearch.value = restoredQuery;
+    const initialList = restoredQuery
+        ? categoryRecipes.filter(r => r.title.toLowerCase().includes(restoredQuery.toLowerCase()))
+        : categoryRecipes;
+    renderFilteredRecipes(initialList, listContainer);
+
+    if (restoreCategoryState && restoredScrollY > 0) {
+        restoreScrollY(restoredScrollY);
+    }
+    
     scopedSearch.oninput = (e) => {
         const query = e.target.value.toLowerCase();
         const filtered = categoryRecipes.filter(r => r.title.toLowerCase().includes(query));
@@ -142,9 +216,49 @@ async function openCategoryView(category) {
     };
 }
 
+function closeCategoryView({ fromPopState = false } = {}) {
+    if (!fromPopState && categoryHistoryPushed) {
+        categoryHistoryPushed = false;
+        history.back();
+        return;
+    }
+
+    categoryHistoryPushed = false;
+    currentOpenCategory = null;
+    sessionStorage.removeItem(CAT_STATE_STORAGE_KEY);
+
+    const magazineHomeView = document.getElementById('magazine-home-view');
+    const categoryView = document.getElementById('category-view');
+    const magazineGrid = document.getElementById('magazine-grid');
+    const globalSearch = document.getElementById('global-search');
+
+    if (categoryView) categoryView.style.display = 'none';
+    if (magazineHomeView) magazineHomeView.style.display = 'block';
+
+    if (!fromPopState) {
+        history.replaceState({ view: 'magazine' }, '', window.location.pathname);
+    }
+
+    // Only rebuild grid if global search had replaced the category cards
+    if (isGridShowingSearchResults || !magazineGrid || magazineGrid.children.length === 0) {
+        if (globalSearch) globalSearch.value = '';
+        renderMagazineGrid();
+    }
+
+    const targetY = savedMagazineScrollY || parseInt(sessionStorage.getItem(MAG_SCROLL_STORAGE_KEY) || '0', 10) || 0;
+    restoreScrollY(targetY);
+}
+
+let categoriesPageInitialized = false;
+
 export async function loadCategoriesPage() {
     const magazineGrid = document.getElementById('magazine-grid');
-    if (!magazineGrid) return;
+    if (!magazineGrid || categoriesPageInitialized) return;
+    categoriesPageInitialized = true;
+
+    if ('scrollRestoration' in history) {
+        history.scrollRestoration = 'manual';
+    }
 
     // 1. Render category cards + colored SVG covers immediately (0ms network wait)
     renderMagazineGrid();
@@ -155,12 +269,29 @@ export async function loadCategoriesPage() {
     };
 
     document.getElementById('back-to-magazine').onclick = () => {
-        document.getElementById('category-view').style.display = 'none';
-        document.getElementById('magazine-home-view').style.display = 'block';
-        document.getElementById('global-search').value = '';
-        renderMagazineGrid();
-        window.scrollTo(0, 0);
+        closeCategoryView();
     };
+
+    if (!categoryNavListenersAttached) {
+        categoryNavListenersAttached = true;
+
+        const filteredList = document.getElementById('filtered-recipes-list');
+        if (filteredList) {
+            filteredList.addEventListener('click', persistOpenCategoryState, true);
+        }
+        window.addEventListener('pagehide', persistOpenCategoryState);
+
+        window.addEventListener('popstate', (e) => {
+            const params = new URLSearchParams(window.location.search);
+            const cat = e.state?.category || params.get('category');
+            if (cat && RECIPE_CATEGORIES.includes(cat)) {
+                categoryHistoryPushed = false;
+                openCategoryView(cat, { pushHistory: false, restoreCategoryState: true });
+            } else if (currentOpenCategory) {
+                closeCategoryView({ fromPopState: true });
+            }
+        });
+    }
 
     // 2. Fetch lightweight recipe metadata in the background
     recipesFetchPromise = (async () => {
@@ -175,6 +306,16 @@ export async function loadCategoriesPage() {
             recipesFetchPromise = null;
         }
     })();
+
+    // 3. Restore active category (and its scroll offset) if returning via Back from a recipe page
+    const params = new URLSearchParams(window.location.search);
+    const initialCategory = params.get('category');
+    if (initialCategory && RECIPE_CATEGORIES.includes(initialCategory)) {
+        savedMagazineScrollY = parseInt(sessionStorage.getItem(MAG_SCROLL_STORAGE_KEY) || '0', 10) || 0;
+        openCategoryView(initialCategory, { pushHistory: false, restoreCategoryState: true });
+    } else {
+        history.replaceState({ view: 'magazine' }, '', window.location.pathname);
+    }
 }
 
 export async function loadMyRecipesPage() {

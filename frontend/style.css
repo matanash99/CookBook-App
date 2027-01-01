@@ -148,6 +148,7 @@ h1, h2, h3, h4, h5, h6, .serif-text {
 @media (max-width: 768px) {
     body {
         background-attachment: scroll !important; /* Prevents mobile Safari fixed viewport positioning bugs */
+        padding-bottom: calc(75px + var(--keyboard-offset, 0px));
     }
 
     .desktop-links { display: none !important; }
@@ -167,8 +168,13 @@ h1, h2, h3, h4, h5, h6, .serif-text {
         padding-bottom: max(12px, env(safe-area-inset-bottom)) !important;
         box-sizing: border-box !important;
         z-index: 99999 !important;
+        will-change: transform;
         -webkit-transform: translateZ(0);
         transform: translateZ(0);
+    }
+
+    .mobile-bottom-nav.keyboard-open {
+        padding-bottom: 10px !important;
     }
 
     main { padding: 10px 15px; margin-top: 10px; }
@@ -945,7 +951,7 @@ main h1 {
 
 .toast-notice {
     position: fixed;
-    bottom: 85px;
+    bottom: calc(85px + var(--keyboard-offset, 0px));
     left: 50%;
     transform: translateX(-50%);
     background: #1a1a1a;
