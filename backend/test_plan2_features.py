@@ -331,6 +331,24 @@ def run_tests():
     assert "שקשוקה חריפה של אליס" not in priv_html.text
     print("[PASS] 5. SEO (robots.txt, sitemap.xml) & privacy-safe JSON-LD")
 
+    # --- Test 6: Homepage SSR public recipes, zero placeholders, static legal footer, 301 root ---
+    root_res = client.get("/", follow_redirects=False)
+    assert root_res.status_code == 301
+    assert root_res.headers["location"].endswith("/views/index.html")
+
+    index_html = client.get("/views/index.html")
+    assert index_html.status_code == 200
+    for forbidden in ("שלום משתמש", "טוען מתכונים...", "שם קטגוריה"):
+        assert forbidden not in index_html.text, f"Found placeholder in static index.html: {forbidden}"
+    assert "חומוס ביתי של בוב" in index_html.text
+    assert "שקשוקה חריפה של אליס" not in index_html.text  # private recipe must not appear
+    assert '<footer class="site-a11y-footer"' in index_html.text
+    assert "/views/privacy.html" in index_html.text
+    assert "/views/terms.html" in index_html.text
+    assert "/views/accessibility.html" in index_html.text
+    assert "mailto:mataniwani1999@gmail.com" in index_html.text
+    print("[PASS] 6. Homepage SSR public recipes, zero placeholders & static legal footer")
+
     print("\nAll Plan 2 feature tests passed!")
 
 

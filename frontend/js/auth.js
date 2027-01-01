@@ -48,6 +48,7 @@ export function renderNavbarGreeting() {
         greetingElement.style.display = 'none';
         return;
     }
+    greetingElement.style.display = '';
 
     const greetingName = localStorage.getItem('greeting_name') || localStorage.getItem('username') || 'משתמש';
     const avatarUrl = localStorage.getItem('avatar_url') || '';

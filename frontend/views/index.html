@@ -3,7 +3,8 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, interactive-widget=resizes-content">
-    <title>ראשי — ספר המתכונים</title>
+    <title>ספר המתכונים — מתכונים משפחתיים וקהילתיים</title>
+    <meta name="description" content="ספר המתכונים — מאגר מתכונים משפחתיים וקהילתיים, סריקת מחברות מתכונים ב-AI ובניית ספר מתכונים אישי.">
     <meta property="og:type" content="website">
     <meta property="og:title" content="ספר המתכונים">
     <meta property="og:description" content="שמור מתכונים משפחתיים, סרוק מחברות ושתף עם האהובים עליך">
@@ -36,8 +37,8 @@
 
         <!-- User controls (visible always, but only logout matters on mobile) -->
         <div class="user-controls">
-            <span class="user-greeting">שלום משתמש</span>
-            <a href="#" class="logout-btn">התנתק</a>
+            <span class="user-greeting" style="display: none;"></span>
+            <a href="/views/login.html" class="logout-btn">התחברות</a>
         </div>
     </nav>
 
@@ -45,10 +46,10 @@
          MAIN CONTENT
          =============================== -->
     <main id="magazine-main">
-        <div id="guest-welcome-banner" class="guest-welcome-banner" style="display: none;">
+        <div id="guest-welcome-banner" class="guest-welcome-banner">
             <div>
                 <strong>ברוכים הבאים לספר המתכונים!</strong>
-                <div style="font-size: 0.88rem; opacity: 0.85;">התחברו כדי לסרוק מתכונים בעזרת AI, לבנות את ספריית הקלסרים האישית שלכם ולשמור מתכונים.</div>
+                <div style="font-size: 0.88rem; opacity: 0.85;">מאגר מתכונים משפחתיים וקהילתיים — התחברו כדי לסרוק מתכונים בעזרת AI, לבנות את ספריית הקלסרים האישית שלכם ולשמור מתכונים.</div>
             </div>
             <a href="/views/login.html" class="recipe-action-pill pill-blue" style="text-decoration: none; white-space: nowrap;">
                 <span class="material-symbols-outlined" aria-hidden="true">login</span>
@@ -65,8 +66,7 @@
             </div>
             
             <div id="magazine-grid" style="display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 20px;">
-                <!-- Category Photo Cards will be injected here -->
-                <p>טוען מתכונים...</p>
+                <!-- SSR_PUBLIC_RECIPES_PLACEHOLDER -->
             </div>
         </div>
 
@@ -83,7 +83,7 @@
             <div id="category-banner" style="width: 100%; height: 220px; background-size: cover; background-position: center; border-radius: 4px; display: flex; align-items: flex-end; padding: 25px 20px; margin-bottom: 25px; position: relative; border: 1px solid rgba(0,0,0,0.1); box-sizing: border-box;">
                 <div style="position: absolute; top: 12px; bottom: 12px; left: 12px; right: 12px; border: 2px solid rgba(255, 255, 255, 0.5); border-radius: 2px; pointer-events: none;"></div>
                 <div style="position: absolute; top: 0; left: 0; right: 0; bottom: 0; background: linear-gradient(to top, rgba(0,0,0,0.8), transparent); border-radius: 4px; pointer-events: none;"></div>
-                <h1 id="selected-category-title" style="color: white; margin: 0; position: relative; z-index: 1; text-align: right; text-shadow: 0 2px 5px rgba(0,0,0,0.5); font-size: 2.2rem;">שם קטגוריה</h1>
+                <h1 id="selected-category-title" style="color: white; margin: 0; position: relative; z-index: 1; text-align: right; text-shadow: 0 2px 5px rgba(0,0,0,0.5); font-size: 2.2rem;"></h1>
             </div>
 
             <div class="search-container" style="margin-bottom: 30px;">
@@ -94,6 +94,16 @@
             <div id="filtered-recipes-list" class="recipe-grid"></div>
         </div>
     </main>
+
+    <footer class="site-a11y-footer" role="contentinfo">
+        <a href="/views/accessibility.html" class="site-a11y-footer-link">הצהרת נגישות</a>
+        <span class="site-footer-sep" aria-hidden="true">·</span>
+        <a href="/views/privacy.html" class="site-a11y-footer-link">מדיניות פרטיות</a>
+        <span class="site-footer-sep" aria-hidden="true">·</span>
+        <a href="/views/terms.html" class="site-a11y-footer-link">תנאי שימוש</a>
+        <span class="site-footer-sep" aria-hidden="true">·</span>
+        <a href="mailto:mataniwani1999@gmail.com" class="site-a11y-footer-link">צור קשר</a>
+    </footer>
 
     <!-- ===============================
          MOBILE BOTTOM NAV (Only Mobile)

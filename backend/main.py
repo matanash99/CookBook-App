@@ -2082,8 +2082,51 @@ def get_admin_analytics(db: Session = Depends(get_db), admin_user: User = Depend
 
 # --- SERVE FRONTEND, DYNAMIC OG PREVIEWS & ERROR HANDLERS ---
 NOT_FOUND_PAGE = os.path.join(FRONTEND_DIR, "views", "404.html")
+INDEX_PAGE = os.path.join(FRONTEND_DIR, "views", "index.html")
 VIEW_RECIPE_PAGE = os.path.join(FRONTEND_DIR, "views", "view-recipe.html")
 STATIC_ASSET_EXTS = (".js", ".css", ".png", ".jpg", ".jpeg", ".svg", ".webp", ".woff", ".woff2", ".otf", ".eot", ".ico", ".json")
+
+
+@app.get("/views/index.html")
+def serve_index_with_public_recipes(db: Session = Depends(get_db)):
+    with open(INDEX_PAGE, "r", encoding="utf-8") as f:
+        html_content = f.read()
+
+    public_recipes = (
+        db.query(Recipe)
+        .options(defer(Recipe.image_url))
+        .filter(Recipe.visibility == "public")
+        .order_by(desc(Recipe.created_at))
+        .limit(6)
+        .all()
+    )
+
+    if public_recipes:
+        cards = []
+        for r in public_recipes:
+            safe_title = html_lib.escape(r.title or "")
+            safe_cat = html_lib.escape(r.category or "")
+            author_name = html_lib.escape(r.owner.public_name) if r.owner else "קהילת ספר המתכונים"
+            cards.append(
+                f'<article class="recipe-card">'
+                f'<a href="/views/view-recipe.html?id={r.id}" style="text-decoration:none;color:inherit;display:block;">'
+                f'<h3>{safe_title}</h3>'
+                f'<p>{safe_cat} · מאת {author_name}</p>'
+                f'</a></article>'
+            )
+        ssr_block = "\n                ".join(cards)
+    else:
+        ssr_block = (
+            '<div class="empty-state-card">'
+            '<h3>ספר המתכונים הקהילתי</h3>'
+            '<p>גלו מתכונים ביתיים לפי קטגוריות, סרקו מחברות מתכונים ב-AI ושמרו את המתכונים האהובים עליכם.</p>'
+            '</div>'
+        )
+
+    if "<!-- SSR_PUBLIC_RECIPES_PLACEHOLDER -->" in html_content:
+        html_content = html_content.replace("<!-- SSR_PUBLIC_RECIPES_PLACEHOLDER -->", ssr_block, 1)
+
+    return HTMLResponse(content=html_content, headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/views/view-recipe.html")
@@ -2260,7 +2303,7 @@ def sitemap_xml(request: Request, db: Session = Depends(get_db)):
 
 @app.get("/")
 def root_redirect():
-    return RedirectResponse(url="/views/index.html")
+    return RedirectResponse(url="/views/index.html", status_code=301)
 
 
 app.mount("/uploads", StaticFiles(directory=UPLOADS_DIR), name="uploads")
