@@ -46,3 +46,6 @@ jobs:
             node --input-type=module --check < "$f"
           done
           node --check frontend/sw.js
+
+      - name: Verify Docker image builds
+        run: docker build -t cookbook-app:ci .

@@ -1,0 +1,35 @@
+# Git & CI
+.git
+.github
+.gitignore
+
+# Secrets & local environment files (never bake into image)
+.env
+backend/.env
+*.env.local
+
+# Local SQLite databases, uploads, logs & backups
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+backend/uploads/
+backend/logs/
+backend/backups/
+data/
+data-dev/
+
+# Python virtualenvs & caches
+venv/
+backend/venv/
+**/__pycache__/
+**/*.py[cod]
+.pytest_cache/
+
+# Local scratch & editor files
+cook_test.py
+run_server.txt
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

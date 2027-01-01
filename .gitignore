@@ -11,6 +11,8 @@ backend/.env
 backend/backups/
 backend/uploads/
 backend/logs/
+data/
+data-dev/
 
 # Python virtualenvs & bytecode
 venv/

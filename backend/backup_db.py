@@ -15,8 +15,18 @@ import sqlite3
 import tempfile
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-DEFAULT_DB = os.path.join(BASE_DIR, "recipes.db")
-DEFAULT_OUT_DIR = os.path.join(BASE_DIR, "backups")
+
+
+def _resolve_default_db() -> str:
+    url = os.getenv("COOKBOOK_DB_URL", "").strip()
+    if url.startswith("sqlite:///"):
+        # sqlite:////data/recipes.db -> /data/recipes.db ; sqlite:///C:/path -> C:/path
+        return url[len("sqlite:///"):]
+    return os.path.join(BASE_DIR, "recipes.db")
+
+
+DEFAULT_DB = _resolve_default_db()
+DEFAULT_OUT_DIR = os.getenv("COOKBOOK_BACKUPS_DIR", "").strip() or os.path.join(BASE_DIR, "backups")
 
 
 def verify_backup_restore(backup_path: str) -> tuple[int, int]:

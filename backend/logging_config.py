@@ -5,7 +5,7 @@ import os
 import re
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-LOGS_DIR = os.path.join(BASE_DIR, "logs")
+LOGS_DIR = os.getenv("COOKBOOK_LOGS_DIR", "").strip() or os.path.join(BASE_DIR, "logs")
 
 _SECRET_PATTERNS = [
     (re.compile(r"Bearer\s+[A-Za-z0-9\-._~+/]+=*", re.IGNORECASE), "Bearer [REDACTED]"),

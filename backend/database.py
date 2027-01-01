@@ -1,16 +1,30 @@
 from datetime import datetime
 import os
 
-from sqlalchemy import create_engine, Column, Integer, String, ForeignKey, Boolean, Table, DateTime, inspect, text
+from sqlalchemy import create_engine, event, Column, Integer, String, ForeignKey, Boolean, Table, DateTime, inspect, text
 from sqlalchemy.orm import declarative_base, sessionmaker, relationship
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_DB_PATH = os.path.join(BASE_DIR, "recipes.db")
 SQLALCHEMY_DATABASE_URL = os.getenv("COOKBOOK_DB_URL", f"sqlite:///{DEFAULT_DB_PATH}")
+IS_SQLITE = SQLALCHEMY_DATABASE_URL.startswith("sqlite")
 
 engine = create_engine(
-    SQLALCHEMY_DATABASE_URL, connect_args={"check_same_thread": False}
+    SQLALCHEMY_DATABASE_URL,
+    connect_args={"check_same_thread": False} if IS_SQLITE else {},
 )
+
+if IS_SQLITE:
+    @event.listens_for(engine, "connect")
+    def _configure_sqlite_pragmas(dbapi_connection, _connection_record):
+        try:
+            cursor = dbapi_connection.cursor()
+            cursor.execute("PRAGMA journal_mode=WAL")
+            cursor.execute("PRAGMA synchronous=NORMAL")
+            cursor.execute("PRAGMA busy_timeout=5000")
+            cursor.close()
+        except Exception:
+            pass
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
 Base = declarative_base()

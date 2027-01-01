@@ -48,7 +48,7 @@ logger = logging.getLogger("cookbook.api")
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 FRONTEND_DIR = os.path.join(BASE_DIR, "..", "frontend")
-UPLOADS_DIR = os.path.join(BASE_DIR, "uploads")
+UPLOADS_DIR = os.getenv("COOKBOOK_UPLOADS_DIR", "").strip() or os.path.join(BASE_DIR, "uploads")
 DISH_UPLOADS_DIR = os.path.join(UPLOADS_DIR, "dishes")
 os.makedirs(DISH_UPLOADS_DIR, exist_ok=True)
 
