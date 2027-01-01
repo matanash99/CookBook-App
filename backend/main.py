@@ -1,13 +1,15 @@
 from collections import defaultdict, deque
 from datetime import datetime
+import logging
 from fastapi import FastAPI, Depends, UploadFile, File, HTTPException, status, Request, Query
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.security import OAuth2PasswordBearer
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
-from sqlalchemy import desc, asc, func
+from sqlalchemy import desc, asc, func, text
 from sqlalchemy.orm import Session, defer
+from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.base import BaseHTTPMiddleware
 import jwt
 import os
@@ -30,14 +32,23 @@ from database import (
 from ocr_service import process_recipe_image
 import auth
 
+logger = logging.getLogger("cookbook.api")
+
 Base.metadata.create_all(bind=engine)
 run_migrations(engine)
 
 app = FastAPI(title="Recipe Keeper API")
 
+_raw_allowed_origins = os.getenv("ALLOWED_ORIGINS", "*").strip()
+ALLOWED_ORIGINS = (
+    ["*"]
+    if _raw_allowed_origins == "*" or not _raw_allowed_origins
+    else [o.strip() for o in _raw_allowed_origins.split(",") if o.strip()]
+)
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=ALLOWED_ORIGINS,
     allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -61,6 +72,14 @@ AUTH_RATE_WINDOW_SECONDS = 60
 MAX_AUTH_ATTEMPTS_PER_WINDOW = int(os.getenv("AUTH_RATE_LIMIT_PER_MIN", "20"))
 AUTH_RATE_BUCKETS: dict[str, deque] = defaultdict(deque)
 
+# --- Sliding-Window Per-User & Per-IP AI Scan Rate Limiter ---
+SCAN_MIN_WINDOW_SECONDS = 60
+SCAN_DAY_WINDOW_SECONDS = 24 * 60 * 60
+MAX_SCANS_PER_MIN = int(os.getenv("SCAN_RATE_LIMIT_PER_MIN", "10"))
+MAX_SCANS_PER_DAY = int(os.getenv("SCAN_RATE_LIMIT_PER_DAY", "50"))
+SCAN_MIN_BUCKETS: dict[str, deque] = defaultdict(deque)
+SCAN_DAY_BUCKETS: dict[str, deque] = defaultdict(deque)
+
 
 def check_auth_rate_limit(request: Request):
     client_ip = (request.client.host if request.client else "unknown") or "unknown"
@@ -74,6 +93,35 @@ def check_auth_rate_limit(request: Request):
             detail="יותר מדי ניסיונות התחברות או הרשמה. נא להמתין דקה ולנסות שוב.",
         )
     bucket.append(now)
+
+
+def check_scan_rate_limit(request: Request, user_id: int):
+    client_ip = (request.client.host if request.client else "unknown") or "unknown"
+    now = time.monotonic()
+    keys = (f"uid:{user_id}", f"ip:{client_ip}")
+
+    for key in keys:
+        min_bucket = SCAN_MIN_BUCKETS[key]
+        while min_bucket and (now - min_bucket[0]) > SCAN_MIN_WINDOW_SECONDS:
+            min_bucket.popleft()
+        if len(min_bucket) >= MAX_SCANS_PER_MIN:
+            raise HTTPException(
+                status_code=429,
+                detail="ביצעת יותר מדי סריקות בדקה האחרונה. נא להמתין דקה ולנסות שוב.",
+            )
+
+        day_bucket = SCAN_DAY_BUCKETS[key]
+        while day_bucket and (now - day_bucket[0]) > SCAN_DAY_WINDOW_SECONDS:
+            day_bucket.popleft()
+        if len(day_bucket) >= MAX_SCANS_PER_DAY:
+            raise HTTPException(
+                status_code=429,
+                detail="הגעת למכסת הסריקות היומית. ניתן להמשיך להזין מתכונים ידנית או לנסות שוב מחר.",
+            )
+
+    for key in keys:
+        SCAN_MIN_BUCKETS[key].append(now)
+        SCAN_DAY_BUCKETS[key].append(now)
 
 
 def get_db():
@@ -302,6 +350,11 @@ class AdminUserStatusUpdate(BaseModel):
     is_active: bool
 
 
+class AccountDeleteRequest(BaseModel):
+    password: Optional[str] = None
+    confirm_delete: bool = False
+
+
 class IngredientCreate(BaseModel):
     item: str
     weight_or_quantity: str
@@ -343,6 +396,37 @@ class RecipeListResponse(BaseModel):
         from_attributes = True
 
 
+MAX_IMAGE_URL_CHARS = int(os.getenv("MAX_IMAGE_URL_CHARS", str(4_200_000)))
+ALLOWED_DATA_IMAGE_PREFIXES = (
+    "data:image/jpeg;",
+    "data:image/jpg;",
+    "data:image/png;",
+    "data:image/webp;",
+    "data:image/gif;",
+    "data:image/heic;",
+    "data:image/heif;",
+)
+
+
+def validate_image_url(raw_image_url: Optional[str]) -> Optional[str]:
+    if raw_image_url is None:
+        return None
+    cleaned = raw_image_url.strip()
+    if not cleaned:
+        return None
+    if len(cleaned) > MAX_IMAGE_URL_CHARS:
+        raise HTTPException(
+            status_code=413,
+            detail="תמונת המנה גדולה מדי (עד 3MB). אנא בחר תמונה קטנה יותר.",
+        )
+    lower = cleaned.lower()
+    if lower.startswith(ALLOWED_DATA_IMAGE_PREFIXES):
+        return cleaned
+    if lower.startswith(("https://", "http://", "/assets/", "../assets/")):
+        return cleaned
+    raise HTTPException(status_code=400, detail="פורמט תמונת המנה אינו נתמך")
+
+
 def validate_and_clean_recipe_payload(recipe: RecipeCreate) -> tuple[str, str, list[tuple[str, str]], list[str]]:
     title = CONTROL_AND_TAG_RE.sub("", (recipe.title or "")).strip()
     title = re.sub(r"\s+", " ", title)
@@ -381,6 +465,20 @@ def validate_and_clean_recipe_payload(recipe: RecipeCreate) -> tuple[str, str, l
         raise HTTPException(status_code=400, detail="יש להוסיף לפחות שלב הכנה אחד למתכון")
 
     return title, category, cleaned_ingredients, cleaned_instructions
+
+
+@app.get("/api/health")
+def health_check(db: Session = Depends(get_db)):
+    try:
+        db.execute(text("SELECT 1"))
+    except Exception:
+        logger.exception("Health check database ping failed")
+        raise HTTPException(status_code=503, detail="Database unavailable")
+    return {
+        "status": "ok",
+        "database": "ok",
+        "timestamp": datetime.utcnow().isoformat() + "Z",
+    }
 
 
 # --- AUTHENTICATION & USER PROFILE ENDPOINTS ---
@@ -643,9 +741,42 @@ def link_google_to_existing_account(
     return response
 
 
+@app.delete("/api/users/me")
+def delete_my_account(
+    payload: AccountDeleteRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    if not payload.confirm_delete:
+        raise HTTPException(status_code=400, detail="יש לאשר את מחיקת החשבון לצמיתות")
+    if current_user.is_admin:
+        raise HTTPException(status_code=403, detail="לא ניתן למחוק חשבון מנהל מערכת דרך עמוד הפרופיל")
+
+    if current_user.hashed_password:
+        if not payload.password or not auth.verify_password(payload.password, current_user.hashed_password):
+            raise HTTPException(status_code=400, detail="הסיסמה שהוזנה שגויה")
+
+    user_recipes = db.query(Recipe).filter(Recipe.owner_id == current_user.id).all()
+    for r in user_recipes:
+        db.query(Recipe).filter(Recipe.parent_recipe_id == r.id).update(
+            {"parent_recipe_id": None}, synchronize_session=False
+        )
+        db.delete(r)
+
+    current_user.saved_recipes.clear()
+    db.delete(current_user)
+    db.commit()
+    return {"message": "החשבון וכל הנתונים המשויכים אליו נמחקו לצמיתות"}
+
+
 # --- OCR & RECIPE ENDPOINTS ---
 @app.post("/api/upload-scan")
-def upload_and_scan(file: UploadFile = File(...), current_user: User = Depends(get_current_user)):
+def upload_and_scan(
+    request: Request,
+    file: UploadFile = File(...),
+    current_user: User = Depends(get_current_user),
+):
+    check_scan_rate_limit(request, current_user.id)
     try:
         image_bytes = file.file.read()
         if len(image_bytes) > 10 * 1024 * 1024:
@@ -656,7 +787,7 @@ def upload_and_scan(file: UploadFile = File(...), current_user: User = Depends(g
         raise
     except Exception as e:
         error_msg = str(e)
-        print(f"CRITICAL SCAN ERROR: {error_msg}")
+        logger.error("CRITICAL SCAN ERROR: %s", error_msg)
 
         if "429" in error_msg or "quota" in error_msg.lower():
             raise HTTPException(
@@ -674,6 +805,7 @@ def create_recipe(
     current_user: User = Depends(get_current_user),
 ):
     title, category, cleaned_ingredients, cleaned_instructions = validate_and_clean_recipe_payload(recipe)
+    validated_image_url = validate_image_url(recipe.image_url)
 
     requested_vis = (recipe.visibility or "private").strip().lower()
     if requested_vis == "public":
@@ -688,7 +820,7 @@ def create_recipe(
     db_recipe = Recipe(
         title=title,
         category=category,
-        image_url=recipe.image_url,
+        image_url=validated_image_url,
         owner_id=current_user.id,
         visibility=vis,
         public_request_status="pending" if wants_public else "none",
@@ -930,7 +1062,7 @@ def edit_recipe(
                 recipe.public_requested_at = None
 
     if recipe_update.image_url is not None:
-        recipe.image_url = recipe_update.image_url
+        recipe.image_url = validate_image_url(recipe_update.image_url)
 
     db.query(Ingredient).filter(Ingredient.recipe_id == recipe_id).delete()
     db.query(Instruction).filter(Instruction.recipe_id == recipe_id).delete()
@@ -1512,9 +1644,52 @@ def delete_user(user_id: int, db: Session = Depends(get_db), admin_user: User = 
     return {"message": "User and their recipes deleted successfully"}
 
 
-# --- SERVE FRONTEND ---
+# --- SERVE FRONTEND & ERROR HANDLERS ---
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 FRONTEND_DIR = os.path.join(BASE_DIR, "..", "frontend")
+NOT_FOUND_PAGE = os.path.join(FRONTEND_DIR, "views", "404.html")
+STATIC_ASSET_EXTS = (".js", ".css", ".png", ".jpg", ".jpeg", ".svg", ".webp", ".woff", ".woff2", ".otf", ".eot", ".ico", ".json")
+
+
+@app.exception_handler(StarletteHTTPException)
+async def custom_http_exception_handler(request: Request, exc: StarletteHTTPException):
+    path = request.url.path or ""
+    if (
+        exc.status_code == 404
+        and not path.startswith("/api/")
+        and not path.lower().endswith(STATIC_ASSET_EXTS)
+        and os.path.exists(NOT_FOUND_PAGE)
+    ):
+        return FileResponse(NOT_FOUND_PAGE, status_code=404)
+    return JSONResponse(
+        status_code=exc.status_code,
+        content={"detail": exc.detail},
+        headers=getattr(exc, "headers", None),
+    )
+
+
+@app.exception_handler(Exception)
+async def unhandled_exception_handler(request: Request, exc: Exception):
+    logger.exception("Unhandled error on %s %s", request.method, request.url.path)
+    if (request.url.path or "").startswith("/api/"):
+        return JSONResponse(
+            status_code=500,
+            content={"detail": "אירעה שגיאה בלתי צפויה בשרת. אנא נסה שוב בעוד רגע."},
+        )
+    return HTMLResponse(
+        status_code=500,
+        content=(
+            '<!DOCTYPE html><html lang="he" dir="rtl"><head><meta charset="UTF-8">'
+            '<meta name="viewport" content="width=device-width, initial-scale=1.0">'
+            '<title>שגיאת שרת — ספר המתכונים</title></head>'
+            '<body style="font-family:Heebo,sans-serif;text-align:center;padding:60px 20px;">'
+            '<h1>אופס, אירעה שגיאה זמנית בשרת</h1>'
+            '<p>אנא נסה לרענן את העמוד או לחזור לעמוד הראשי.</p>'
+            '<a href="/views/index.html" style="display:inline-block;margin-top:16px;padding:10px 22px;'
+            'background:#1a1a1a;color:#fff;text-decoration:none;border-radius:999px;">חזרה לעמוד הראשי</a>'
+            '</body></html>'
+        ),
+    )
 
 
 @app.get("/")

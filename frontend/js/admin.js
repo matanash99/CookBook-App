@@ -1,9 +1,11 @@
 import { API_BASE } from './config.js';
 import { RECIPE_CATEGORIES } from './categories.js';
 import {
+    collapseAndRemove,
     escapeHtml,
     flashToast,
     getVisibilityBadgeHTML,
+    setButtonLoading,
     showConfirmToast,
     showErrorToast,
     showToast
@@ -220,24 +222,26 @@ function renderPublicRequests(requests) {
             submitAdminReview(req.id, {
                 action: 'approve',
                 category: catSelect ? catSelect.value : req.category
-            }, approveBtn, rejectBtn);
+            }, approveBtn, rejectBtn, card);
         });
 
         rejectBtn.addEventListener('click', () => {
             submitAdminReview(req.id, {
                 action: 'reject',
                 note: noteInput ? noteInput.value.trim() : ''
-            }, approveBtn, rejectBtn);
+            }, approveBtn, rejectBtn, card);
         });
 
         container.appendChild(card);
     });
 }
 
-async function submitAdminReview(recipeId, payload, approveBtn, rejectBtn) {
+async function submitAdminReview(recipeId, payload, approveBtn, rejectBtn, cardEl) {
     const token = localStorage.getItem('token');
-    if (approveBtn) approveBtn.disabled = true;
-    if (rejectBtn) rejectBtn.disabled = true;
+    const activeBtn = payload.action === 'approve' ? approveBtn : rejectBtn;
+    const otherBtn = payload.action === 'approve' ? rejectBtn : approveBtn;
+    setButtonLoading(activeBtn, true, payload.action === 'approve' ? 'מאשר...' : 'דוחה...');
+    if (otherBtn) otherBtn.disabled = true;
 
     try {
         const response = await fetch(`${API_BASE}/admin/recipes/${recipeId}/review`, {
@@ -252,19 +256,24 @@ async function submitAdminReview(recipeId, payload, approveBtn, rejectBtn) {
         const data = await response.json().catch(() => ({}));
         if (response.ok) {
             showToast(payload.action === 'approve'
-                ? 'המתכון אושר ופורסם במאגר הציבורי! 🌍'
+                ? 'המתכון אושר ופורסם במאגר הציבורי!'
                 : 'בקשת הפרסום נדחתה (המתכון נשמר בספרייה האישית של המשתמש)');
-            loadPublicRequests();
+            if (cardEl) {
+                collapseAndRemove(cardEl);
+                setTimeout(() => loadPublicRequests(), 260);
+            } else {
+                loadPublicRequests();
+            }
         } else {
             showErrorToast(data.detail || 'שגיאה בביצוע הפעולה');
-            if (approveBtn) approveBtn.disabled = false;
-            if (rejectBtn) rejectBtn.disabled = false;
+            setButtonLoading(activeBtn, false);
+            if (otherBtn) otherBtn.disabled = false;
         }
     } catch (e) {
         console.error(e);
         showErrorToast('שגיאת רשת');
-        if (approveBtn) approveBtn.disabled = false;
-        if (rejectBtn) rejectBtn.disabled = false;
+        setButtonLoading(activeBtn, false);
+        if (otherBtn) otherBtn.disabled = false;
     }
 }
 

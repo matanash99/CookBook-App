@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, interactive-widget=resizes-content">
+    <title>מדיניות פרטיות — ספר המתכונים</title>
+    <link rel="stylesheet" href="../style.css">
+    <link rel="preload" href="../assets/fonts/DanaYad.woff" as="font" type="font/woff" crossorigin="anonymous">
+    <link rel="stylesheet" href="../binder.css">
+    <link rel="manifest" href="../manifest.json">
+    <meta name="theme-color" content="#2c3e50">
+    <link rel="icon" type="image/png" href="../assets/favicon.png">
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@24,400,0,0" />
+</head>
+<body>
+    <nav class="top-nav" aria-label="ניווט ראשי">
+        <div class="desktop-links">
+            <a href="index.html">ראשי</a>
+            <a href="upload.html">העלאה</a>
+            <a href="my-recipes.html">המתכונים שלי</a>
+        </div>
+        <div class="user-controls">
+            <span class="user-greeting">שלום</span>
+            <a href="#" class="logout-btn">התנתק</a>
+        </div>
+    </nav>
+
+    <main id="main-content" tabindex="-1">
+        <article class="a11y-statement-card">
+            <h1>מדיניות פרטיות</h1>
+            <p>
+                מסמך זה מסביר אילו נתונים נאספים בשימוש באפליקציית ואתר <strong>ספר המתכונים</strong>,
+                כיצד אנו משתמשים בהם, כיצד הם נשמרים, וכיצד ניתן למחוק את חשבונך ואת כל המידע שלך בכל עת.
+            </p>
+
+            <h2>1. איזה מידע אנו אוספים</h2>
+            <ul>
+                <li><strong>פרטי חשבון:</strong> שם פרטי, שם משפחה, שם מטבח/כינוי תצוגה (אופציונלי), כתובת אימייל, וסיסמה מוצפנת (Bcrypt) או מזהה Google ותמונת פרופיל בעת התחברות באמצעות Google.</li>
+                <li><strong>תוכן שהעלית:</strong> מתכונים שסרקת או הזנת (כותרות, קטגוריות, מצרכים, הוראות הכנה ותמונות מנות שצירפת), וכן מתכונים ששמרת בספרייה האישית שלך.</li>
+                <li><strong>העדפות מקומיות בדפדפן:</strong> אסימון התחברות (JWT), העדפות נגישות (גודל טקסט, גופן קריא, ניגודיות) ומיקום גלילה — נשמרים מקומית במכשירך (<code>localStorage</code> / <code>sessionStorage</code>) לצורך תפעול שוטף בלבד. איננו משתמשים בעוגיות פרסום או מעקב צד שלישי.</li>
+            </ul>
+
+            <h2>2. כיצד אנו משתמשים במידע ופרטיות המתכונים</h2>
+            <ul>
+                <li><strong>מתכונים אישיים כברירת מחדל:</strong> כל מתכון שתעלה נשמר תחילה במצב <strong>אישי</strong> וגלוי רק לך (ולמנהלי המערכת לצורכי תמיכה/בקרה).</li>
+                <li><strong>שיתוף עם המשפחה:</strong> אם תבחר להפעיל קישור שיתוף פרטי (<code>קישור למשפחה</code>), רק מי שיקבל ממך את הקישור הייחודי יוכל לצפות במתכון.</li>
+                <li><strong>פרסום במאגר הציבורי:</strong> מתכון יופיע במאגר הציבורי רק אם הגשת בקשה יזומה לפרסום ולאחר אישור מנהל המערכת. כתובת האימייל שלך <strong>לעולם אינה מוצגת</strong> למשתמשים אחרים — רק שם המטבח או שמך המלא.</li>
+            </ul>
+
+            <h2>3. שימוש בשירותי צד שלישי (עיבוד סריקת AI ו-Google)</h2>
+            <ul>
+                <li><strong>סריקת מתכונים בבינה מלאכותית (Google Gemini API):</strong> כאשר את/ה בוחר/ת לסרוק תמונת מתכון, התמונה המכווצת נשלחת לשירות Google Gemini API אך ורק לצורך המרת הטקסט למתכון דיגיטלי (OCR). התמונה המקורית של דף המתכון אינה נשמרת בשרת לאחר הסריקה.</li>
+                <li><strong>התחברות עם Google:</strong> משמשת לאימות זהות בלבד (קבלת שם, אימייל ותמונת פרופיל).</li>
+            </ul>
+
+            <h2>4. שמירת נתונים ומחיקת חשבון</h2>
+            <p>
+                הנתונים נשמרים כל עוד חשבונך פעיל. באפשרותך <strong>למחוק את חשבונך ואת כל המתכונים והמידע שלך לצמיתות בכל עת</strong>
+                ישירות מתוך האפליקציה דרך עמוד <a href="/views/profile.html">הפרופיל שלי</a> (בחלק "מחיקת חשבון"), או בפנייה ישירה אלינו במייל.
+            </p>
+
+            <h2>5. יצירת קשר בנושא פרטיות</h2>
+            <div class="a11y-contact-box">
+                <p><strong>אחראי האתר והפרטיות:</strong> מתן אשכנזי</p>
+                <p><strong>דוא"ל לפניות:</strong> <a href="mailto:mataniwani1999@gmail.com">mataniwani1999@gmail.com</a></p>
+                <p><strong>עודכן לאחרונה:</strong> 01/01/2027</p>
+            </div>
+        </article>
+    </main>
+
+    <nav class="mobile-bottom-nav" aria-label="ניווט תחתון">
+        <a href="index.html" class="nav-item">
+            <span class="material-symbols-outlined icon" aria-hidden="true">home</span>
+            <span>ראשי</span>
+        </a>
+        <a href="upload.html" class="nav-item">
+            <span class="material-symbols-outlined icon" aria-hidden="true">upload</span>
+            <span>העלאה</span>
+        </a>
+        <a href="my-recipes.html" class="nav-item">
+            <span class="material-symbols-outlined icon" aria-hidden="true">menu_book_2</span>
+            <span>שלי</span>
+        </a>
+    </nav>
+
+    <script type="module" src="../js/main.js"></script>
+</body>
+</html>

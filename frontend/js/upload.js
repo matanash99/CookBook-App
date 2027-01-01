@@ -4,6 +4,7 @@ import { mountRecipeScanner } from './scanner.js';
 import {
     appendIngredientRow,
     appendInstructionRow,
+    setButtonLoading,
     setupPublicRequestCheckbox,
     showErrorToast
 } from './utils.js';
@@ -65,6 +66,8 @@ export function setupUpload() {
         ingredientsContainer.innerHTML = '';
         instructionsContainer.innerHTML = '';
         publicReqCtrl.setRequested(false);
+        const aiDraftNotice = document.getElementById('ai-draft-notice');
+        if (aiDraftNotice) aiDraftNotice.style.display = 'inline-flex';
         applyDraftMetadata(data, { overwrite: true });
         appendScannedData(data);
     }
@@ -95,6 +98,8 @@ export function setupUpload() {
             document.getElementById('recipe-title').value = '';
             document.getElementById('recipe-category').value = '';
             publicReqCtrl.setRequested(false);
+            const aiDraftNotice = document.getElementById('ai-draft-notice');
+            if (aiDraftNotice) aiDraftNotice.style.display = 'none';
             ingredientsContainer.innerHTML = '';
             instructionsContainer.innerHTML = '';
 
@@ -160,8 +165,7 @@ export function setupUpload() {
                 }
 
                 try {
-                    saveBtn.innerText = 'שומר...';
-                    saveBtn.disabled = true;
+                    setButtonLoading(saveBtn, true, 'שומר מתכון...');
 
                     const response = await fetch(`${API_BASE}/recipes`, {
                         method: 'POST',
@@ -176,13 +180,11 @@ export function setupUpload() {
                     } else {
                         const errData = await response.json().catch(() => ({}));
                         showErrorToast(errData.detail || 'שגיאה בשמירת המתכון.');
-                        saveBtn.innerText = 'שמור מתכון';
-                        saveBtn.disabled = false;
+                        setButtonLoading(saveBtn, false);
                     }
                 } catch (error) {
                     showErrorToast('שגיאת תקשורת.');
-                    saveBtn.innerText = 'שמור מתכון';
-                    saveBtn.disabled = false;
+                    setButtonLoading(saveBtn, false);
                 }
             };
 

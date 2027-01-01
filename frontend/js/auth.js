@@ -1,5 +1,5 @@
 import { API_BASE } from './config.js';
-import { escapeHtml, showToast } from './utils.js';
+import { escapeHtml, setButtonLoading, showToast } from './utils.js';
 
 const EMAIL_PATTERN = /^[^@\s<>]+@[^@\s<>]+\.[^@\s<>]{2,}$/;
 
@@ -81,10 +81,17 @@ export function setupAuth() {
     const isAdmin = localStorage.getItem('is_admin') === 'true';
     const path = window.location.pathname;
     const isLoginPage = path.includes('login.html');
-    const isAccessibilityPage = path.includes('accessibility.html');
+    const isPublicStaticPage = (
+        path.includes('accessibility.html')
+        || path.includes('privacy.html')
+        || path.includes('terms.html')
+        || path.includes('404.html')
+        || document.body?.dataset?.page === '404'
+        || Boolean(document.getElementById('not-found-page'))
+    );
     const isSharedRecipeLink = path.includes('view-recipe.html') && window.location.search.includes('share=');
 
-    if (!token && !isLoginPage && !isAccessibilityPage && !isSharedRecipeLink) {
+    if (!token && !isLoginPage && !isPublicStaticPage && !isSharedRecipeLink) {
         const nextUrl = encodeURIComponent(window.location.pathname + window.location.search);
         window.location.href = `/views/login.html?next=${nextUrl}`;
         return;
@@ -298,10 +305,7 @@ function setupAuthForms() {
             if (password !== confirmPassword) return showAuthFeedback('הסיסמאות אינן תואמות.');
 
             try {
-                if (submitBtn) {
-                    submitBtn.disabled = true;
-                    submitBtn.innerText = 'יוצר חשבון...';
-                }
+                if (submitBtn) setButtonLoading(submitBtn, true, 'יוצר חשבון...');
                 const response = await fetch(`${API_BASE}/register`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
@@ -318,18 +322,12 @@ function setupAuthForms() {
                     completeAuthRedirect(data);
                 } else {
                     showAuthFeedback(data.detail || 'שגיאה ביצירת החשבון.');
-                    if (submitBtn) {
-                        submitBtn.disabled = false;
-                        submitBtn.innerText = 'צור חשבון והיכנס';
-                    }
+                    if (submitBtn) setButtonLoading(submitBtn, false);
                 }
             } catch (error) {
                 console.error('Error:', error);
                 showAuthFeedback('שגיאת חיבור: ' + error.message);
-                if (submitBtn) {
-                    submitBtn.disabled = false;
-                    submitBtn.innerText = 'צור חשבון והיכנס';
-                }
+                if (submitBtn) setButtonLoading(submitBtn, false);
             }
         });
     }
@@ -348,10 +346,7 @@ function setupAuthForms() {
             }
 
             try {
-                if (submitBtn) {
-                    submitBtn.disabled = true;
-                    submitBtn.innerText = 'מתחבר...';
-                }
+                if (submitBtn) setButtonLoading(submitBtn, true, 'מתחבר...');
                 const response = await fetch(`${API_BASE}/login`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
@@ -362,18 +357,12 @@ function setupAuthForms() {
                     completeAuthRedirect(data);
                 } else {
                     showAuthFeedback(data.detail || 'אימייל או סיסמה שגויים.');
-                    if (submitBtn) {
-                        submitBtn.disabled = false;
-                        submitBtn.innerText = 'התחבר';
-                    }
+                    if (submitBtn) setButtonLoading(submitBtn, false);
                 }
             } catch (error) {
                 console.error('Error:', error);
                 showAuthFeedback('שגיאת חיבור: ' + error.message);
-                if (submitBtn) {
-                    submitBtn.disabled = false;
-                    submitBtn.innerText = 'התחבר';
-                }
+                if (submitBtn) setButtonLoading(submitBtn, false);
             }
         });
     }

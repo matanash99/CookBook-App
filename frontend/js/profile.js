@@ -1,6 +1,6 @@
 import { API_BASE } from './config.js';
 import { saveAuthSession, renderNavbarGreeting } from './auth.js';
-import { showToast } from './utils.js';
+import { flashToast, setButtonLoading, showConfirmToast, showErrorToast, showToast } from './utils.js';
 
 const EMAIL_PATTERN = /^[^@\s<>]+@[^@\s<>]+\.[^@\s<>]{2,}$/;
 
@@ -172,6 +172,7 @@ export async function loadProfilePage() {
 
         updateLiveAttributionPreview();
         setupGoogleAccountLinking(currentProfile, token);
+        setupAccountDeletion(currentProfile, token);
     } catch (err) {
         console.error(err);
         showProfileBanner('שגיאה בטעינת פרטי הפרופיל.');
@@ -208,8 +209,7 @@ export async function loadProfilePage() {
             }
 
             try {
-                saveBtn.disabled = true;
-                saveBtn.textContent = 'שומר...';
+                setButtonLoading(saveBtn, true, 'שומר פרופיל...');
 
                 const payload = {
                     first_name: firstName,
@@ -241,7 +241,7 @@ export async function loadProfilePage() {
                     if (onboardingBanner) onboardingBanner.style.display = 'none';
 
                     showProfileBanner('הפרופיל עודכן בהצלחה!', 'success');
-                    showToast('הפרופיל עודכן בהצלחה ✓');
+                    showToast('הפרופיל עודכן בהצלחה');
 
                     if (isOnboarding) {
                         setTimeout(() => {
@@ -256,9 +256,71 @@ export async function loadProfilePage() {
             } catch (err) {
                 showProfileBanner('שגיאת תקשורת: ' + err.message);
             } finally {
-                saveBtn.disabled = false;
-                saveBtn.textContent = 'שמור פרופיל';
+                setButtonLoading(saveBtn, false);
             }
         });
     }
+}
+
+function setupAccountDeletion(profile, token) {
+    const section = document.getElementById('delete-account-section');
+    const pwWrap = document.getElementById('delete-account-password-wrap');
+    const pwInput = document.getElementById('delete-account-password');
+    const deleteBtn = document.getElementById('delete-account-btn');
+    if (!section || !deleteBtn) return;
+
+    if (profile.is_admin) {
+        section.style.display = 'none';
+        return;
+    }
+
+    section.style.display = 'block';
+    if (pwWrap) {
+        pwWrap.style.display = profile.has_password ? 'block' : 'none';
+    }
+
+    if (deleteBtn.dataset.bound) return;
+    deleteBtn.dataset.bound = '1';
+
+    deleteBtn.addEventListener('click', async () => {
+        const password = (pwInput?.value || '');
+        if (profile.has_password && !password) {
+            showErrorToast('נא להזין את הסיסמה הנוכחית כדי לאשר מחיקת חשבון.');
+            pwInput?.focus();
+            return;
+        }
+
+        const confirmed = await showConfirmToast(
+            'למחוק את החשבון וכל המתכונים שלך לצמיתות? פעולה זו בלתי הפיכה.',
+            { confirmText: 'מחק לצמיתות', variant: 'danger' }
+        );
+        if (!confirmed) return;
+
+        setButtonLoading(deleteBtn, true, 'מוחק חשבון...');
+        try {
+            const res = await fetch(`${API_BASE}/users/me`, {
+                method: 'DELETE',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': `Bearer ${token}`
+                },
+                body: JSON.stringify({
+                    confirm_delete: true,
+                    password: profile.has_password ? password : null
+                })
+            });
+            const data = await res.json().catch(() => ({}));
+            if (res.ok) {
+                localStorage.clear();
+                flashToast('החשבון והנתונים שלך נמחקו לצמיתות.');
+                window.location.href = '/views/login.html';
+            } else {
+                showErrorToast(data.detail || 'שגיאה במחיקת החשבון.');
+                setButtonLoading(deleteBtn, false);
+            }
+        } catch {
+            showErrorToast('שגיאת תקשורת.');
+            setButtonLoading(deleteBtn, false);
+        }
+    });
 }

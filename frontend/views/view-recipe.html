@@ -46,10 +46,16 @@
             <img id="view-recipe-image" style="display: none; width: 100%; height: 400px; object-fit: cover; border-radius: 2px; margin-bottom: 40px; box-shadow: 0 4px 12px rgba(0,0,0,0.08);" alt="תמונת המנה">
 
             <h3>מצרכים:</h3>
-            <ul id="view-ingredients"></ul>
+            <ul id="view-ingredients">
+                <li style="list-style:none;"><div class="skeleton-line medium"></div></li>
+                <li style="list-style:none;"><div class="skeleton-line short"></div></li>
+            </ul>
 
             <h3>הוראות הכנה:</h3>
-            <ol id="view-instructions"></ol>
+            <ol id="view-instructions">
+                <li style="list-style:none;"><div class="skeleton-line"></div></li>
+                <li style="list-style:none;"><div class="skeleton-line medium"></div></li>
+            </ol>
 
             <div id="action-buttons" style="display: flex; gap: 10px; margin-top: 30px; flex-wrap: wrap;"></div>
         </div>

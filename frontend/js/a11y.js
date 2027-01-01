@@ -117,15 +117,23 @@ function setupSkipLinkAndLandmarks() {
         }
     });
 
-    // Inject subtle legal Accessibility Statement footer link on every page
+    // Inject subtle legal footer links (Accessibility, Privacy, Terms) on every page
     if (!document.querySelector('.site-a11y-footer')) {
         const footer = document.createElement('footer');
         footer.className = 'site-a11y-footer';
         footer.setAttribute('role', 'contentinfo');
-        const isStatementPage = currentFile === 'accessibility.html';
-        footer.innerHTML = isStatementPage
-            ? `<a href="/views/index.html" class="site-a11y-footer-link">חזרה לספר המתכונים</a>`
-            : `<a href="/views/accessibility.html" class="site-a11y-footer-link">הצהרת נגישות</a>`;
+
+        const footerLinks = [
+            { file: 'accessibility.html', label: 'הצהרת נגישות' },
+            { file: 'privacy.html', label: 'מדיניות פרטיות' },
+            { file: 'terms.html', label: 'תנאי שימוש' }
+        ];
+        const linksHtml = footerLinks.map(item => {
+            const currentAttr = currentFile === item.file ? ' aria-current="page"' : '';
+            return `<a href="/views/${item.file}" class="site-a11y-footer-link"${currentAttr}>${item.label}</a>`;
+        }).join('<span class="site-footer-sep" aria-hidden="true">·</span>');
+
+        footer.innerHTML = linksHtml;
 
         if (bottomNav) {
             document.body.insertBefore(footer, bottomNav);

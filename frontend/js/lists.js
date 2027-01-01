@@ -1,5 +1,5 @@
 import { API_BASE } from './config.js';
-import { createRecipeCard, goToRecipe } from './utils.js';
+import { createRecipeCard, escapeHtml, getRecipeSkeletonHTML, goToRecipe } from './utils.js';
 import { RECIPE_CATEGORIES } from './categories.js';
 
 let allRecipes = [];
@@ -30,16 +30,32 @@ function persistOpenCategoryState() {
     }));
 }
 
-function renderFilteredRecipes(recipesToDisplay, container) {
+function renderFilteredRecipes(recipesToDisplay, container, {
+    emptyTitle = 'עדיין אין מתכונים כאן.',
+    actionLabel = 'העלה מתכון חדש',
+    onAction = () => { window.location.href = '/views/upload.html'; }
+} = {}) {
     const currentUserId = parseInt(localStorage.getItem('user_id'));
-    container.innerHTML = recipesToDisplay.length === 0 ? '<p>אין מתכונים.</p>' : '';
+    if (recipesToDisplay.length === 0) {
+        container.innerHTML = `
+            <div class="empty-state-card">
+                <span class="material-symbols-outlined" aria-hidden="true">menu_book</span>
+                <p>${escapeHtml(emptyTitle)}</p>
+                <button type="button" class="recipe-action-pill pill-blue empty-state-action-btn">${escapeHtml(actionLabel)}</button>
+            </div>
+        `;
+        container.querySelector('.empty-state-action-btn')?.addEventListener('click', onAction);
+        return;
+    }
+    container.innerHTML = '';
     recipesToDisplay.forEach(recipe => {
         container.appendChild(createRecipeCard(recipe, currentUserId));
     });
 }
 
 function handleGlobalSearch() {
-    const query = document.getElementById('global-search').value.toLowerCase();
+    const searchInput = document.getElementById('global-search');
+    const query = searchInput.value.toLowerCase();
     const magazineGrid = document.getElementById('magazine-grid');
     
     if (query.trim() === '') {
@@ -51,7 +67,15 @@ function handleGlobalSearch() {
     const results = allRecipes.filter(r => r.title.toLowerCase().includes(query) || r.category.toLowerCase().includes(query));
     magazineGrid.innerHTML = '';
     isGridShowingSearchResults = true;
-    renderFilteredRecipes(results, magazineGrid);
+    renderFilteredRecipes(results, magazineGrid, {
+        emptyTitle: `לא נמצאו מתכונים ציבוריים התואמים ל-"${searchInput.value.trim()}".`,
+        actionLabel: 'נקה חיפוש',
+        onAction: () => {
+            searchInput.value = '';
+            renderMagazineGrid();
+            searchInput.focus();
+        }
+    });
 }
 
 function renderMagazineGrid() {
@@ -199,7 +223,7 @@ async function openCategoryView(category, { pushHistory = true, restoreCategoryS
 
     const listContainer = document.getElementById('filtered-recipes-list');
     if (recipesFetchPromise) {
-        listContainer.innerHTML = '<p>טוען מתכונים...</p>';
+        listContainer.innerHTML = getRecipeSkeletonHTML(4);
         await recipesFetchPromise;
     }
 
@@ -223,20 +247,43 @@ async function openCategoryView(category, { pushHistory = true, restoreCategoryS
         }
     }
 
+    const categoryEmptyOpts = {
+        emptyTitle: `עדיין אין מתכונים ציבוריים בקטגוריית "${category}".`,
+        actionLabel: 'העלה מתכון ראשון',
+        onAction: () => { window.location.href = '/views/upload.html'; }
+    };
+
     scopedSearch.value = restoredQuery;
     const initialList = restoredQuery
         ? categoryRecipes.filter(r => r.title.toLowerCase().includes(restoredQuery.toLowerCase()))
         : categoryRecipes;
-    renderFilteredRecipes(initialList, listContainer);
+    renderFilteredRecipes(initialList, listContainer, restoredQuery ? {
+        emptyTitle: `לא נמצאו מתכונים התואמים ל-"${restoredQuery}" בקטגוריה זו.`,
+        actionLabel: 'נקה חיפוש',
+        onAction: () => {
+            scopedSearch.value = '';
+            renderFilteredRecipes(categoryRecipes, listContainer, categoryEmptyOpts);
+            scopedSearch.focus();
+        }
+    } : categoryEmptyOpts);
 
     if (restoreCategoryState && restoredScrollY > 0) {
         restoreScrollY(restoredScrollY);
     }
     
     scopedSearch.oninput = (e) => {
-        const query = e.target.value.toLowerCase();
+        const rawQuery = e.target.value;
+        const query = rawQuery.toLowerCase();
         const filtered = categoryRecipes.filter(r => r.title.toLowerCase().includes(query));
-        renderFilteredRecipes(filtered, listContainer);
+        renderFilteredRecipes(filtered, listContainer, query.trim() ? {
+            emptyTitle: `לא נמצאו מתכונים התואמים ל-"${rawQuery.trim()}" בקטגוריה זו.`,
+            actionLabel: 'נקה חיפוש',
+            onAction: () => {
+                scopedSearch.value = '';
+                renderFilteredRecipes(categoryRecipes, listContainer, categoryEmptyOpts);
+                scopedSearch.focus();
+            }
+        } : categoryEmptyOpts);
     };
 }
 

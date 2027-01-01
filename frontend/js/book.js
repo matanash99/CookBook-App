@@ -2,7 +2,9 @@ import { API_BASE } from './config.js';
 import {
     escapeHtml,
     getVisibilityBadgeHTML,
+    setButtonLoading,
     shareOrCopyRecipeLink,
+    showConfirmToast,
     showErrorToast,
     showToast,
     toggleRecipePublicRequest
@@ -684,7 +686,18 @@ async function renderPage() {
     } else {
         // Recipe Page
         const recipeSummary = currentRecipes[currentPageIndex - 1];
-        pageContent.innerHTML = '<p>טוען מתכון...</p>';
+        pageContent.innerHTML = `
+            <div aria-busy="true" aria-label="טוען מתכון">
+                <div class="skeleton-line title"></div>
+                <div class="skeleton-line short"></div>
+                <div style="margin-top: 24px;">
+                    <div class="skeleton-line medium"></div>
+                    <div class="skeleton-line"></div>
+                    <div class="skeleton-line medium"></div>
+                    <div class="skeleton-line"></div>
+                </div>
+            </div>
+        `;
 
         try {
             const token = localStorage.getItem('token');
@@ -798,8 +811,12 @@ async function renderPage() {
                                : ''
                            }`
                         : `<button type="button" class="recipe-action-pill pill-purple" id="binder-fork-btn">
-                               <span class="material-symbols-outlined">auto_awesome</span>
+                               <span class="material-symbols-outlined" aria-hidden="true">auto_awesome</span>
                                <span>צור גרסה משלי</span>
+                           </button>
+                           <button type="button" class="recipe-action-pill pill-danger" id="binder-unsave-btn">
+                               <span class="material-symbols-outlined" aria-hidden="true">bookmark_remove</span>
+                               <span>הסר מהשמורים שלי</span>
                            </button>`
                     }
                 </div>
@@ -848,8 +865,7 @@ async function renderPage() {
 
             pageContent.querySelector('#binder-fork-btn')?.addEventListener('click', async (ev) => {
                 const btn = ev.currentTarget;
-                btn.disabled = true;
-                btn.innerHTML = `<span class="material-symbols-outlined">hourglass_top</span><span>יוצר גרסה...</span>`;
+                setButtonLoading(btn, true, 'יוצר גרסה...');
                 try {
                     const forkUrl = `${API_BASE}/recipes/${fullRecipe.id}/fork${shareQuery}`;
                     const forkRes = await fetch(forkUrl, {
@@ -861,13 +877,48 @@ async function renderPage() {
                         window.location.href = `/views/edit-recipe.html?id=${forked.recipe_id}`;
                     } else {
                         showErrorToast('שגיאה ביצירת גרסה אישית.');
-                        btn.disabled = false;
-                        btn.innerHTML = `<span class="material-symbols-outlined">auto_awesome</span><span>צור גרסה משלי</span>`;
+                        setButtonLoading(btn, false);
                     }
                 } catch {
                     showErrorToast('שגיאת תקשורת.');
-                    btn.disabled = false;
-                    btn.innerHTML = `<span class="material-symbols-outlined">auto_awesome</span><span>צור גרסה משלי</span>`;
+                    setButtonLoading(btn, false);
+                }
+            });
+
+            pageContent.querySelector('#binder-unsave-btn')?.addEventListener('click', async (ev) => {
+                const btn = ev.currentTarget;
+                const ok = await showConfirmToast('להסיר מתכון זה מהמתכונים השמורים שלך?', {
+                    confirmText: 'הסר מהשמורים',
+                    variant: 'danger'
+                });
+                if (!ok) return;
+
+                setButtonLoading(btn, true, 'מסיר...');
+                try {
+                    const res = await fetch(`${API_BASE}/recipes/${fullRecipe.id}/save`, {
+                        method: 'DELETE',
+                        headers: { 'Authorization': `Bearer ${token}` }
+                    });
+                    if (res.ok) {
+                        showToast('המתכון הוסר מהשמורים שלך');
+                        allCookbookRecipes = allCookbookRecipes.filter(r => r.id !== fullRecipe.id);
+                        rebuildBindersFromFilter();
+                        renderLibrary();
+
+                        if (binders[currentBinderCategory] && binders[currentBinderCategory].length > 0) {
+                            currentRecipes = binders[currentBinderCategory];
+                            currentPageIndex = 0;
+                            renderPage();
+                        } else {
+                            closeBinder();
+                        }
+                    } else {
+                        showErrorToast('שגיאה בהסרת המתכון מהשמורים.');
+                        setButtonLoading(btn, false);
+                    }
+                } catch {
+                    showErrorToast('שגיאת תקשורת.');
+                    setButtonLoading(btn, false);
                 }
             });
         } catch (err) {

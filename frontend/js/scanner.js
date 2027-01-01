@@ -1,5 +1,5 @@
 import { API_BASE } from './config.js';
-import { showErrorToast } from './utils.js';
+import { escapeHtml, setButtonLoading, showErrorToast } from './utils.js';
 
 let scannerInstanceCount = 0;
 
@@ -56,6 +56,7 @@ export function mountRecipeScanner(containerSelectorOrEl, {
                 <span class="scan-btn-text"></span>
                 <span class="material-symbols-outlined" aria-hidden="true">memory</span>
             </button>
+            <p class="scan-hint-msg">בחר או צלם תמונה למעלה כדי להתחיל סריקה.</p>
             <p class="scan-loading-msg" role="status" aria-live="polite"></p>
         </div>
     `;
@@ -64,6 +65,7 @@ export function mountRecipeScanner(containerSelectorOrEl, {
     const fileNameDisplay = container.querySelector('.scan-file-name');
     const scanBtn = container.querySelector('.scan-submit-btn');
     const scanBtnText = container.querySelector('.scan-btn-text');
+    const hintMsg = container.querySelector('.scan-hint-msg');
     const loadingMsg = container.querySelector('.scan-loading-msg');
 
     fileNameDisplay.textContent = labelText;
@@ -73,12 +75,14 @@ export function mountRecipeScanner(containerSelectorOrEl, {
         fileInput.value = '';
         fileNameDisplay.textContent = labelText;
         fileNameDisplay.classList.remove('selected');
+        if (hintMsg) hintMsg.style.display = 'block';
     };
 
     fileInput.addEventListener('change', () => {
         if (fileInput.files.length > 0) {
             fileNameDisplay.textContent = `✅ התמונה נבחרה: ${fileInput.files[0].name}`;
             fileNameDisplay.classList.add('selected');
+            if (hintMsg) hintMsg.style.display = 'none';
         } else {
             resetPicker();
         }
@@ -97,16 +101,17 @@ export function mountRecipeScanner(containerSelectorOrEl, {
             return;
         }
 
-        loadingMsg.style.display = 'block';
-        loadingMsg.textContent = 'מכווץ תמונה...';
-        scanBtn.disabled = true;
+        loadingMsg.style.display = 'flex';
+        loadingMsg.innerHTML = `<span class="loading-spinner" aria-hidden="true"></span><span>מכווץ תמונה...</span>`;
+        setButtonLoading(scanBtn, true, 'מכווץ תמונה...');
 
         try {
             const blob = await compressImage(file);
             const formData = new FormData();
             formData.append('file', blob, 'recipe.jpg');
 
-            loadingMsg.textContent = 'סורק בעזרת AI...';
+            loadingMsg.innerHTML = `<span class="loading-spinner" aria-hidden="true"></span><span>סורק בעזרת AI... (עשוי לקחת מספר שניות)</span>`;
+            setButtonLoading(scanBtn, true, 'סורק בעזרת AI...');
 
             const response = await fetch(`${API_BASE}/upload-scan`, {
                 method: 'POST',
@@ -144,7 +149,8 @@ export function mountRecipeScanner(containerSelectorOrEl, {
             showErrorToast(error.message || 'שגיאה בסריקת המתכון.');
         } finally {
             loadingMsg.style.display = 'none';
-            scanBtn.disabled = false;
+            loadingMsg.innerHTML = '';
+            setButtonLoading(scanBtn, false);
         }
     });
 

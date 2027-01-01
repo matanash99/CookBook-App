@@ -89,6 +89,22 @@
 
                 <button type="submit" id="save-profile-btn" style="margin-top: 22px; background: #27ae60; border-color: #27ae60; border-radius: 6px;">שמור פרופיל</button>
             </form>
+
+            <!-- Separated Danger Zone: In-App Account & Data Deletion -->
+            <section id="delete-account-section" class="danger-zone-box" style="display: none;">
+                <h3>מחיקת חשבון ונתונים</h3>
+                <p>
+                    מחיקת החשבון תמחק לצמיתות את פרטי המשתמש שלך ואת כל המתכונים והשמירות המשויכים אליו. פעולה זו אינה ניתנת לביטול.
+                </p>
+                <div id="delete-account-password-wrap" style="display: none;">
+                    <label class="profile-field-label" for="delete-account-password">הזן את הסיסמה הנוכחית לאישור המחיקה</label>
+                    <input type="password" id="delete-account-password" autocomplete="current-password" placeholder="סיסמה נוכחית">
+                </div>
+                <button type="button" id="delete-account-btn" class="recipe-action-pill pill-danger" style="margin-top: 10px;">
+                    <span class="material-symbols-outlined" aria-hidden="true">delete_forever</span>
+                    <span>מחק את החשבון והנתונים שלי לצמיתות</span>
+                </button>
+            </section>
         </div>
     </main>
 

@@ -7,6 +7,7 @@ import {
     escapeHtml,
     flashToast,
     getVisibilityBadgeHTML,
+    setButtonLoading,
     setupPublicRequestCheckbox,
     shareOrCopyRecipeLink,
     showConfirmToast,
@@ -146,20 +147,39 @@ export async function loadSingleRecipe() {
             }
 
             const saveBtn = document.createElement('button');
-            saveBtn.className = `recipe-action-pill ${isAlreadySaved ? 'pill-neutral' : 'pill-blue'}`;
+            saveBtn.className = `recipe-action-pill ${isAlreadySaved ? 'pill-danger' : 'pill-blue'}`;
             saveBtn.innerHTML = isAlreadySaved
-                ? `<span class="material-symbols-outlined">bookmark_remove</span><span>הסר מהספרייה שלי</span>`
-                : `<span class="material-symbols-outlined">bookmark_add</span><span>שמור לספרייה שלי</span>`;
+                ? `<span class="material-symbols-outlined" aria-hidden="true">bookmark_remove</span><span>הסר מהשמורים שלי</span>`
+                : `<span class="material-symbols-outlined" aria-hidden="true">bookmark_add</span><span>שמור לספרייה שלי</span>`;
             saveBtn.onclick = async () => {
+                if (isAlreadySaved) {
+                    const ok = await showConfirmToast('להסיר מתכון זה מהמתכונים השמורים שלך?', {
+                        confirmText: 'הסר מהשמורים',
+                        variant: 'danger'
+                    });
+                    if (!ok) return;
+                }
                 const method = isAlreadySaved ? 'DELETE' : 'POST';
                 const saveUrl = method === 'POST'
                     ? `${API_BASE}/recipes/${recipeId}/save${shareQuery}`
                     : `${API_BASE}/recipes/${recipeId}/save`;
-                const res = await fetch(saveUrl, {
-                    method,
-                    headers: { 'Authorization': `Bearer ${token}` }
-                });
-                if (res.ok) loadSingleRecipe();
+                setButtonLoading(saveBtn, true, isAlreadySaved ? 'מסיר...' : 'שומר...');
+                try {
+                    const res = await fetch(saveUrl, {
+                        method,
+                        headers: { 'Authorization': `Bearer ${token}` }
+                    });
+                    if (res.ok) {
+                        showToast(isAlreadySaved ? 'המתכון הוסר מהשמורים שלך' : 'המתכון נשמר בספרייה שלך!');
+                        loadSingleRecipe();
+                    } else {
+                        showErrorToast('שגיאה בעדכון המתכונים השמורים.');
+                        setButtonLoading(saveBtn, false);
+                    }
+                } catch {
+                    showErrorToast('שגיאת תקשורת.');
+                    setButtonLoading(saveBtn, false);
+                }
             };
             actionButtons.appendChild(saveBtn);
         }
@@ -168,10 +188,9 @@ export async function loadSingleRecipe() {
         const forkLabel = isOwner ? 'צור וריאציה חדשה' : 'צור גרסה משלי';
         const forkBtn = document.createElement('button');
         forkBtn.className = 'recipe-action-pill pill-purple';
-        forkBtn.innerHTML = `<span class="material-symbols-outlined">auto_awesome</span><span>${forkLabel}</span>`;
+        forkBtn.innerHTML = `<span class="material-symbols-outlined" aria-hidden="true">auto_awesome</span><span>${forkLabel}</span>`;
         forkBtn.onclick = async () => {
-            forkBtn.disabled = true;
-            forkBtn.innerHTML = `<span class="material-symbols-outlined">hourglass_top</span><span>יוצר גרסה בספרייה שלך...</span>`;
+            setButtonLoading(forkBtn, true, 'יוצר גרסה בספרייה שלך...');
             try {
                 const res = await fetch(`${API_BASE}/recipes/${recipeId}/fork${shareQuery}`, {
                     method: 'POST',
@@ -182,13 +201,11 @@ export async function loadSingleRecipe() {
                     window.location.href = `/views/edit-recipe.html?id=${forked.recipe_id}`;
                 } else {
                     showErrorToast('שגיאה ביצירת גרסה אישית.');
-                    forkBtn.disabled = false;
-                    forkBtn.innerHTML = `<span class="material-symbols-outlined">auto_awesome</span><span>${forkLabel}</span>`;
+                    setButtonLoading(forkBtn, false);
                 }
             } catch {
                 showErrorToast('שגיאת תקשורת.');
-                forkBtn.disabled = false;
-                forkBtn.innerHTML = `<span class="material-symbols-outlined">auto_awesome</span><span>${forkLabel}</span>`;
+                setButtonLoading(forkBtn, false);
             }
         };
         actionButtons.appendChild(forkBtn);
@@ -245,6 +262,7 @@ export async function loadSingleRecipe() {
                         confirmText: 'העבר לאישי'
                     });
                     if (!ok) return;
+                    setButtonLoading(makePrivBtn, true, 'מעדכן...');
                     try {
                         const res = await fetch(`${API_BASE}/recipes/${recipe.id}/visibility`, {
                             method: 'PATCH',
@@ -259,9 +277,11 @@ export async function loadSingleRecipe() {
                             loadSingleRecipe();
                         } else {
                             showErrorToast('שגיאה בעדכון פרטיות המתכון.');
+                            setButtonLoading(makePrivBtn, false);
                         }
                     } catch {
                         showErrorToast('שגיאת תקשורת.');
+                        setButtonLoading(makePrivBtn, false);
                     }
                 };
                 actionButtons.appendChild(makePrivBtn);
@@ -284,6 +304,7 @@ export async function loadSingleRecipe() {
                     variant: 'danger'
                 });
                 if (!ok) return;
+                setButtonLoading(delBtn, true, 'מוחק...');
                 try {
                     const res = await fetch(`${API_BASE}/recipes/${recipeId}`, {
                         method: 'DELETE',
@@ -294,12 +315,17 @@ export async function loadSingleRecipe() {
                         window.location.href = '/views/my-recipes.html';
                     } else {
                         showErrorToast('שגיאה במחיקת המתכון.');
+                        setButtonLoading(delBtn, false);
                     }
                 } catch {
                     showErrorToast('שגיאת תקשורת.');
+                    setButtonLoading(delBtn, false);
                 }
             };
-            actionButtons.appendChild(delBtn);
+            const dangerWrap = document.createElement('span');
+            dangerWrap.className = 'action-buttons-danger-sep';
+            dangerWrap.appendChild(delBtn);
+            actionButtons.appendChild(dangerWrap);
         }
     } catch (e) { console.error(e); }
 }
@@ -446,8 +472,7 @@ export async function loadEditRecipePage() {
             }
 
             try {
-                updateBtn.innerText = 'מעדכן...';
-                updateBtn.disabled = true;
+                setButtonLoading(updateBtn, true, 'שומר שינויים...');
 
                 const res = await fetch(`${API_BASE}/recipes/${recipeId}`, {
                     method: 'PUT',
@@ -467,13 +492,11 @@ export async function loadEditRecipePage() {
                 } else {
                     const errData = await res.json().catch(() => ({}));
                     showErrorToast(errData.detail || 'שגיאה בעדכון המתכון.');
-                    updateBtn.innerText = 'שמור שינויים';
-                    updateBtn.disabled = false;
+                    setButtonLoading(updateBtn, false);
                 }
             } catch (error) {
                 showErrorToast('שגיאת תקשורת.');
-                updateBtn.innerText = 'שמור שינויים';
-                updateBtn.disabled = false;
+                setButtonLoading(updateBtn, false);
             }
         };
 

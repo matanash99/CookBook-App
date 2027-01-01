@@ -479,6 +479,53 @@ export function createRecipeCard(recipe, currentUserId) {
     return card;
 }
 
+export function collapseAndRemove(el) {
+    if (!el || !el.parentNode) return;
+    const reduceMotion = document.documentElement.classList.contains('a11y-reduce-motion')
+        || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reduceMotion) {
+        el.remove();
+        return;
+    }
+    el.style.maxHeight = `${el.offsetHeight}px`;
+    // Force layout flush before applying collapsed state
+    void el.offsetHeight;
+    el.classList.add('collapsing-out');
+    setTimeout(() => {
+        el.remove();
+    }, 240);
+}
+
+export function getRecipeSkeletonHTML(count = 3) {
+    return Array.from({ length: count })
+        .map(() => '<div class="skeleton-card" aria-hidden="true"></div>')
+        .join('');
+}
+
+/**
+ * Toggles a clean inline loading spinner + status text on any button and restores its original markup cleanly.
+ */
+export function setButtonLoading(btn, isLoading, loadingText = 'טוען...') {
+    if (!btn) return;
+    if (isLoading) {
+        if (!btn.dataset.originalHtml) {
+            btn.dataset.originalHtml = btn.innerHTML;
+        }
+        btn.disabled = true;
+        btn.classList.add('is-loading');
+        btn.setAttribute('aria-busy', 'true');
+        btn.innerHTML = `<span class="loading-spinner" aria-hidden="true"></span><span>${escapeHtml(loadingText)}</span>`;
+    } else {
+        btn.disabled = false;
+        btn.classList.remove('is-loading');
+        btn.removeAttribute('aria-busy');
+        if (btn.dataset.originalHtml !== undefined) {
+            btn.innerHTML = btn.dataset.originalHtml;
+            delete btn.dataset.originalHtml;
+        }
+    }
+}
+
 export function appendIngredientRow(container, item = '', amount = '') {
     const row = document.createElement('div');
     row.className = 'ingredient-row';
@@ -504,7 +551,7 @@ export function appendIngredientRow(container, item = '', amount = '') {
     removeBtn.className = 'remove-btn';
     removeBtn.textContent = 'X';
     removeBtn.setAttribute('aria-label', 'הסר שורת מצרך');
-    removeBtn.onclick = () => row.remove();
+    removeBtn.onclick = () => collapseAndRemove(row);
 
     row.append(itemInput, amountInput, removeBtn);
     container.appendChild(row);
@@ -526,7 +573,7 @@ export function appendInstructionRow(container, text = '') {
     removeBtn.className = 'remove-btn';
     removeBtn.textContent = 'מחק שלב';
     removeBtn.setAttribute('aria-label', 'מחק שלב הכנה');
-    removeBtn.onclick = () => row.remove();
+    removeBtn.onclick = () => collapseAndRemove(row);
 
     row.append(textarea, removeBtn);
     container.appendChild(row);

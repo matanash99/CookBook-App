@@ -356,7 +356,102 @@ def run_tests():
     assert hit_429, "Expected 429 rate-limit response after exceeding login attempts threshold"
     print("[PASS] 6. Per-IP auth rate limiting blocks brute-force bursts")
 
-    print("\nALL 6 AUTH, GOOGLE SIGN-IN & VALIDATION TESTS PASSED!")
+    # --- Test 7: Health endpoint, legal pages & branded 404 ---
+    health = client.get("/api/health")
+    assert health.status_code == 200 and health.json()["status"] == "ok", health.text
+    for page in ("/views/privacy.html", "/views/terms.html", "/views/accessibility.html"):
+        pr = client.get(page)
+        assert pr.status_code == 200, f"Expected 200 on {page}"
+    nf_web = client.get("/this-page-does-not-exist")
+    assert nf_web.status_code == 404 and "העמוד שחיפשת לא נמצא" in nf_web.text
+    nf_api = client.get("/api/nonexistent-endpoint")
+    assert nf_api.status_code == 404 and "detail" in nf_api.json()
+    print("[PASS] 7. /api/health, legal pages & branded 404 handler")
+
+    # --- Test 8: Image payload validation (blocks SVG XSS & oversized data URIs) ---
+    svg_res = client.post(
+        "/api/recipes",
+        headers=bearer(dana_token),
+        json={
+            "title": "בדיקת תמונה",
+            "category": "סלטים",
+            "image_url": "data:image/svg+xml;base64,PHN2Zz48c2NyaXB0PmFsZXJ0KDEpPC9zY3JpcHQ+PC9zdmc+",
+            "ingredients": [{"item": "מלפפון", "weight_or_quantity": "1"}],
+            "instructions": ["לחתוך"],
+        },
+    )
+    assert svg_res.status_code == 400, f"Expected SVG image_url rejected with 400, got {svg_res.status_code}"
+
+    big_res = client.post(
+        "/api/recipes",
+        headers=bearer(dana_token),
+        json={
+            "title": "תמונה ענקית",
+            "category": "סלטים",
+            "image_url": "data:image/jpeg;base64," + ("A" * (main.MAX_IMAGE_URL_CHARS + 10)),
+            "ingredients": [{"item": "מלפפון", "weight_or_quantity": "1"}],
+            "instructions": ["לחתוך"],
+        },
+    )
+    assert big_res.status_code == 413, f"Expected oversized image_url rejected with 413, got {big_res.status_code}"
+    print("[PASS] 8. Dish image_url blocks SVG XSS and oversized payloads")
+
+    # --- Test 9: AI Scan endpoint rate limiting ---
+    main.SCAN_MIN_BUCKETS.clear()
+    main.SCAN_DAY_BUCKETS.clear()
+    with patch.object(
+        main,
+        "process_recipe_image",
+        return_value={"title": "סלט", "category": "סלטים", "ingredients": [], "instructions": []},
+    ):
+        hit_scan_429 = False
+        for _ in range(main.MAX_SCANS_PER_MIN + 2):
+            sr = client.post(
+                "/api/upload-scan",
+                headers=bearer(dana_token),
+                files={"file": ("recipe.jpg", b"\xff\xd8\xff\xe0fakejpeg", "image/jpeg")},
+            )
+            if sr.status_code == 429:
+                hit_scan_429 = True
+                break
+            assert sr.status_code == 200, sr.text
+        assert hit_scan_429, "Expected 429 rate-limit response on /api/upload-scan burst"
+    print("[PASS] 9. AI scan rate limiter blocks per-minute bursts")
+
+    # --- Test 10: In-app account & data deletion (DELETE /api/users/me) ---
+    # Admin self-deletion blocked
+    assert (
+        client.request(
+            "DELETE",
+            "/api/users/me",
+            headers=bearer(admin_token),
+            json={"confirm_delete": True, "password": "MatanLegacy1!"},
+        ).status_code
+        == 403
+    )
+    # Wrong password rejected
+    assert (
+        client.request(
+            "DELETE",
+            "/api/users/me",
+            headers=bearer(dana_token),
+            json={"confirm_delete": True, "password": "WrongPassword!"},
+        ).status_code
+        == 400
+    )
+    # Correct password permanently deletes account & recipes
+    del_me = client.request(
+        "DELETE",
+        "/api/users/me",
+        headers=bearer(dana_token),
+        json={"confirm_delete": True, "password": "ValidPassword1!"},
+    )
+    assert del_me.status_code == 200, del_me.text
+    assert client.get("/api/users/me", headers=bearer(dana_token)).status_code == 401
+    assert client.get(f"/api/recipes/{dana_recipe_id}").status_code == 404
+    print("[PASS] 10. In-app account deletion removes user + recipes cleanly")
+
+    print("\nALL 10 AUTH, SECURITY, VALIDATION & ACCOUNT DELETION TESTS PASSED!")
 
 
 if __name__ == "__main__":

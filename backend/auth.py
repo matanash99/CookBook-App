@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta
+import logging
 import os
 from typing import Optional
 
@@ -12,7 +13,12 @@ import requests as http_requests
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 load_dotenv(os.path.join(BASE_DIR, ".env"))
 
-SECRET_KEY = os.getenv("JWT_SECRET_KEY", "super-secret-recipe-key-change-in-production")
+DEFAULT_INSECURE_SECRET = "super-secret-recipe-key-change-in-production"
+SECRET_KEY = os.getenv("JWT_SECRET_KEY", DEFAULT_INSECURE_SECRET)
+if SECRET_KEY == DEFAULT_INSECURE_SECRET:
+    logging.getLogger("cookbook.auth").warning(
+        "JWT_SECRET_KEY is using the default fallback value. Set a strong random JWT_SECRET_KEY in backend/.env."
+    )
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", str(60 * 24 * 7)))
 
