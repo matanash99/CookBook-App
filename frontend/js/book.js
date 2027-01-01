@@ -3,6 +3,7 @@ import {
     escapeHtml,
     getVisibilityBadgeHTML,
     shareOrCopyRecipeLink,
+    showErrorToast,
     showToast,
     toggleRecipePublicRequest
 } from './utils.js';
@@ -798,7 +799,7 @@ async function renderPage() {
             pageContent.querySelector('#binder-fork-btn')?.addEventListener('click', async (ev) => {
                 const btn = ev.currentTarget;
                 btn.disabled = true;
-                btn.textContent = 'יוצר גרסה...';
+                btn.innerHTML = `<span class="material-symbols-outlined">hourglass_top</span><span>יוצר גרסה...</span>`;
                 try {
                     const forkUrl = `${API_BASE}/recipes/${fullRecipe.id}/fork${shareQuery}`;
                     const forkRes = await fetch(forkUrl, {
@@ -809,14 +810,14 @@ async function renderPage() {
                         const forked = await forkRes.json();
                         window.location.href = `/views/edit-recipe.html?id=${forked.recipe_id}`;
                     } else {
-                        alert('שגיאה ביצירת גרסה אישית.');
+                        showErrorToast('שגיאה ביצירת גרסה אישית.');
                         btn.disabled = false;
-                        btn.textContent = '✨ צור גרסה משלי';
+                        btn.innerHTML = `<span class="material-symbols-outlined">auto_awesome</span><span>צור גרסה משלי</span>`;
                     }
                 } catch {
-                    alert('שגיאת תקשורת.');
+                    showErrorToast('שגיאת תקשורת.');
                     btn.disabled = false;
-                    btn.textContent = '✨ צור גרסה משלי';
+                    btn.innerHTML = `<span class="material-symbols-outlined">auto_awesome</span><span>צור גרסה משלי</span>`;
                 }
             });
         } catch (err) {

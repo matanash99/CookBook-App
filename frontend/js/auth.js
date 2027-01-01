@@ -1,5 +1,5 @@
 import { API_BASE } from './config.js';
-import { escapeHtml } from './utils.js';
+import { escapeHtml, showToast } from './utils.js';
 
 const EMAIL_PATTERN = /^[^@\s<>]+@[^@\s<>]+\.[^@\s<>]{2,}$/;
 
@@ -143,7 +143,9 @@ export function setupAuth() {
 function showAuthFeedback(message, type = 'error') {
     const banner = document.getElementById('auth-feedback-banner');
     if (!banner) {
-        alert(message);
+        if (message) {
+            showToast(message, type === 'error' ? 'error' : 'default');
+        }
         return;
     }
     if (!message) {

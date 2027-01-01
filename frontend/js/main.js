@@ -7,12 +7,13 @@ import { setupSearch } from './search.js';
 import { initLibrary } from './book.js';
 import { setupAdminDashboard } from './admin.js';
 import { loadProfilePage } from './profile.js';
-import { setupMobileKeyboardUX } from './utils.js';
+import { consumeFlashToast, setupMobileKeyboardUX } from './utils.js';
 
 document.addEventListener('DOMContentLoaded', () => {
     // 1. Authentication Check, Top Nav & Mobile Keyboard/Navbar UX Setup
     setupAuth();
     setupMobileKeyboardUX();
+    consumeFlashToast();
 
     // 2. Setup any feature that relies on checking DOM elements
     setupUpload();

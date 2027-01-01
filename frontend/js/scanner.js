@@ -1,4 +1,5 @@
 import { API_BASE } from './config.js';
+import { showErrorToast } from './utils.js';
 
 let scannerInstanceCount = 0;
 
@@ -85,10 +86,16 @@ export function mountRecipeScanner(containerSelectorOrEl, {
 
     scanBtn.addEventListener('click', async () => {
         const token = localStorage.getItem('token');
-        if (!token) return alert('יש להתחבר לחשבון כדי לסרוק מתכונים');
+        if (!token) {
+            showErrorToast('יש להתחבר לחשבון כדי לסרוק מתכונים.');
+            return;
+        }
 
         const file = fileInput.files[0];
-        if (!file) return alert('אנא בחר תמונה קודם');
+        if (!file) {
+            showErrorToast('אנא בחר תמונה קודם.');
+            return;
+        }
 
         loadingMsg.style.display = 'block';
         loadingMsg.textContent = 'מכווץ תמונה...';
@@ -134,7 +141,7 @@ export function mountRecipeScanner(containerSelectorOrEl, {
                 onScanSuccess(data);
             }
         } catch (error) {
-            alert('שים לב: ' + error.message);
+            showErrorToast(error.message || 'שגיאה בסריקת המתכון.');
         } finally {
             loadingMsg.style.display = 'none';
             scanBtn.disabled = false;

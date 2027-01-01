@@ -1,6 +1,13 @@
 import { API_BASE } from './config.js';
 import { RECIPE_CATEGORIES } from './categories.js';
-import { escapeHtml, getVisibilityBadgeHTML, showToast } from './utils.js';
+import {
+    escapeHtml,
+    flashToast,
+    getVisibilityBadgeHTML,
+    showConfirmToast,
+    showErrorToast,
+    showToast
+} from './utils.js';
 
 let currentSkip = 0;
 const PAGE_LIMIT = 50;
@@ -14,7 +21,7 @@ export function setupAdminDashboard() {
     const isAdmin = localStorage.getItem('is_admin') === 'true';
 
     if (!token || !isAdmin) {
-        alert('אין לך הרשאות גישה לעמוד זה.');
+        flashToast('אין לך הרשאות גישה לעמוד זה.', 'error');
         window.location.href = '/views/index.html';
         return;
     }
@@ -245,13 +252,13 @@ async function submitAdminReview(recipeId, payload, approveBtn, rejectBtn) {
                 : 'בקשת הפרסום נדחתה (המתכון נשמר בספרייה האישית של המשתמש)');
             loadPublicRequests();
         } else {
-            alert(data.detail || 'שגיאה בביצוע הפעולה');
+            showErrorToast(data.detail || 'שגיאה בביצוע הפעולה');
             if (approveBtn) approveBtn.disabled = false;
             if (rejectBtn) rejectBtn.disabled = false;
         }
     } catch (e) {
         console.error(e);
-        alert('שגיאת רשת');
+        showErrorToast('שגיאת רשת');
         if (approveBtn) approveBtn.disabled = false;
         if (rejectBtn) rejectBtn.disabled = false;
     }
@@ -319,9 +326,11 @@ function renderRecipesTable(recipes) {
             <td>${r.views ?? 0}</td>
             <td>${escapeHtml(r.owner)}</td>
             <td>
-                <button class="action-btn btn-view" onclick="window.open('/views/view-recipe.html?id=${r.id}', '_blank')">צפה</button>
-                ${visToggleBtn}
-                <button class="action-btn btn-danger" onclick="deleteRecipeAdmin(${r.id})">מחק</button>
+                <div class="admin-row-actions">
+                    <button class="action-btn btn-view" onclick="window.open('/views/view-recipe.html?id=${r.id}', '_blank')">צפה</button>
+                    ${visToggleBtn}
+                    <button class="action-btn btn-danger" onclick="deleteRecipeAdmin(${r.id})">מחק</button>
+                </div>
             </td>
         `;
         tbody.appendChild(tr);
@@ -392,7 +401,7 @@ async function loadAdminUsers() {
                 const toggleBtn = u.is_active
                     ? `<button class="action-btn btn-unpublish" onclick="toggleUserActiveAdmin(${u.id}, false)">השהה</button>`
                     : `<button class="action-btn btn-publish" onclick="toggleUserActiveAdmin(${u.id}, true)">הפעל</button>`;
-                actionsHtml = `${toggleBtn} <button class="action-btn btn-danger" onclick="deleteUserAdmin(${u.id})">מחק</button>`;
+                actionsHtml = `<div class="admin-row-actions">${toggleBtn}<button class="action-btn btn-danger" onclick="deleteUserAdmin(${u.id})">מחק</button></div>`;
             }
 
             tr.innerHTML = `
@@ -415,8 +424,12 @@ async function loadAdminUsers() {
 window.toggleUserActiveAdmin = async function(id, nextActive) {
     const confirmMsg = nextActive
         ? 'להפעיל מחדש את חשבון המשתמש?'
-        : 'להשהות משתמש זה? הוא לא יוכל להתחבר עד שתפעיל אותו מחדש (המתכונים שלו לא יימחקו).';
-    if (!confirm(confirmMsg)) return;
+        : 'להשהות משתמש זה? הוא לא יוכל להתחבר עד שתפעיל אותו מחדש (מתכוניו לא יימחקו).';
+    const ok = await showConfirmToast(confirmMsg, {
+        confirmText: nextActive ? 'הפעל משתמש' : 'השהה משתמש',
+        variant: nextActive ? 'default' : 'danger'
+    });
+    if (!ok) return;
 
     const token = localStorage.getItem('token');
     try {
@@ -429,21 +442,23 @@ window.toggleUserActiveAdmin = async function(id, nextActive) {
             body: JSON.stringify({ is_active: nextActive })
         });
         if (response.ok) {
-            showToast(nextActive ? 'המשתמש הופעל מחדש ✓' : 'המשתמש הושהה');
+            showToast(nextActive ? 'המשתמש הופעל מחדש' : 'המשתמש הושהה');
             loadAdminUsers();
         } else {
             const err = await response.json().catch(() => ({}));
-            alert(err.detail || 'שגיאה בעדכון סטטוס המשתמש');
+            showErrorToast(err.detail || 'שגיאה בעדכון סטטוס המשתמש');
         }
     } catch (e) {
         console.error(e);
-        alert('שגיאת רשת');
+        showErrorToast('שגיאת רשת');
     }
 };
 
 window.setRecipeVisibilityAdmin = async function(id, targetVis) {
     if (targetVis === 'private') {
-        const ok = confirm('להסיר את המתכון מהמאגר הציבורי ולהעבירו למצב "אישי"? (המתכון יישמר בספרייה האישית של המעלה)');
+        const ok = await showConfirmToast('להסיר את המתכון מהמאגר הציבורי ולהעבירו למצב "אישי"?', {
+            confirmText: 'העבר לאישי'
+        });
         if (!ok) return;
     }
 
@@ -459,19 +474,23 @@ window.setRecipeVisibilityAdmin = async function(id, targetVis) {
         });
 
         if (response.ok) {
-            showToast(targetVis === 'private' ? 'המתכון הועבר למצב אישי 🔒' : 'המתכון פורסם למאגר הציבורי 🌍');
+            showToast(targetVis === 'private' ? 'המתכון הועבר למצב אישי' : 'המתכון פורסם למאגר הציבורי');
             loadAdminRecipes();
         } else {
-            alert('שגיאה בעדכון פרטיות המתכון');
+            showErrorToast('שגיאה בעדכון פרטיות המתכון');
         }
     } catch (e) {
         console.error(e);
-        alert('שגיאת רשת');
+        showErrorToast('שגיאת רשת');
     }
 };
 
 window.deleteRecipeAdmin = async function(id) {
-    if (!confirm('האם אתה בטוח שברצונך למחוק מתכון זה לצמיתות?')) return;
+    const ok = await showConfirmToast('למחוק מתכון זה לצמיתות?', {
+        confirmText: 'מחק לצמיתות',
+        variant: 'danger'
+    });
+    if (!ok) return;
 
     const token = localStorage.getItem('token');
     try {
@@ -481,19 +500,23 @@ window.deleteRecipeAdmin = async function(id) {
         });
 
         if (response.ok) {
-            alert('המתכון נמחק בהצלחה');
+            showToast('המתכון נמחק בהצלחה');
             loadAdminRecipes();
         } else {
-            alert('שגיאה במחיקת המתכון');
+            showErrorToast('שגיאה במחיקת המתכון');
         }
     } catch (e) {
         console.error(e);
-        alert('שגיאת רשת');
+        showErrorToast('שגיאת רשת');
     }
 };
 
 window.deleteUserAdmin = async function(id) {
-    if (!confirm('האם אתה בטוח שברצונך למחוק משתמש זה? פעולה זו תמחק גם את כל המתכונים שהוא העלה לצמיתות!')) return;
+    const ok = await showConfirmToast('למחוק משתמש זה ואת כל המתכונים שהעלה לצמיתות?', {
+        confirmText: 'מחק משתמש',
+        variant: 'danger'
+    });
+    if (!ok) return;
 
     const token = localStorage.getItem('token');
     try {
@@ -503,14 +526,14 @@ window.deleteUserAdmin = async function(id) {
         });
 
         if (response.ok) {
-            alert('המשתמש ומתכוניו נמחקו בהצלחה');
+            showToast('המשתמש ומתכוניו נמחקו בהצלחה');
             loadAdminUsers();
         } else {
-            const data = await response.json();
-            alert(data.detail || 'שגיאה במחיקת המשתמש');
+            const data = await response.json().catch(() => ({}));
+            showErrorToast(data.detail || 'שגיאה במחיקת המשתמש');
         }
     } catch (e) {
         console.error(e);
-        alert('שגיאת רשת');
+        showErrorToast('שגיאת רשת');
     }
 };

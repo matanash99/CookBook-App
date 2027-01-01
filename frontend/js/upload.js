@@ -4,7 +4,8 @@ import { mountRecipeScanner } from './scanner.js';
 import {
     appendIngredientRow,
     appendInstructionRow,
-    setupPublicRequestCheckbox
+    setupPublicRequestCheckbox,
+    showErrorToast
 } from './utils.js';
 
 export function setupUpload() {
@@ -114,8 +115,14 @@ export function setupUpload() {
             const requestPublic = publicReqCtrl.isRequested();
             const token = localStorage.getItem('token');
 
-            if (title.length < 2) return alert('שם המתכון חייב להכיל לפחות 2 תווים.');
-            if (!category) return alert('נא לבחור קטגוריה למתכון.');
+            if (title.length < 2) {
+                showErrorToast('שם המתכון חייב להכיל לפחות 2 תווים.');
+                return;
+            }
+            if (!category) {
+                showErrorToast('נא לבחור קטגוריה למתכון.');
+                return;
+            }
 
             const rawIngredients = Array.from(document.querySelectorAll('#ingredients-container .ingredient-row'))
                 .map(row => ({
@@ -125,10 +132,12 @@ export function setupUpload() {
                 .filter(ing => ing.item || ing.weight_or_quantity);
 
             if (rawIngredients.some(ing => !ing.item)) {
-                return alert('לכל שורת מצרך עם כמות חייב להיות גם שם מצרך.');
+                showErrorToast('לכל שורת מצרך עם כמות חייב להיות גם שם מצרך.');
+                return;
             }
             if (rawIngredients.length === 0) {
-                return alert('יש להוסיף לפחות מצרך אחד למתכון.');
+                showErrorToast('יש להוסיף לפחות מצרך אחד למתכון.');
+                return;
             }
 
             const instructions = Array.from(document.querySelectorAll('#instructions-container .instruction-row'))
@@ -136,7 +145,8 @@ export function setupUpload() {
                 .filter(Boolean);
 
             if (instructions.length === 0) {
-                return alert('יש להוסיף לפחות שלב הכנה אחד למתכון.');
+                showErrorToast('יש להוסיף לפחות שלב הכנה אחד למתכון.');
+                return;
             }
 
             const ingredients = rawIngredients;
@@ -165,12 +175,12 @@ export function setupUpload() {
                         window.location.href = `/views/my-recipes.html?recipe=${encodeURIComponent(newRecipe.recipe_id)}&saved=1${reqSuffix}`;
                     } else {
                         const errData = await response.json().catch(() => ({}));
-                        alert(errData.detail || 'שגיאה בשמירת המתכון.');
+                        showErrorToast(errData.detail || 'שגיאה בשמירת המתכון.');
                         saveBtn.innerText = 'שמור מתכון';
                         saveBtn.disabled = false;
                     }
                 } catch (error) {
-                    alert('שגיאת תקשורת.');
+                    showErrorToast('שגיאת תקשורת.');
                     saveBtn.innerText = 'שמור מתכון';
                     saveBtn.disabled = false;
                 }

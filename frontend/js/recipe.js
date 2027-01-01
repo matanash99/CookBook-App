@@ -5,9 +5,12 @@ import {
     appendIngredientRow,
     appendInstructionRow,
     escapeHtml,
+    flashToast,
     getVisibilityBadgeHTML,
     setupPublicRequestCheckbox,
     shareOrCopyRecipeLink,
+    showConfirmToast,
+    showErrorToast,
     showToast,
     toggleRecipePublicRequest
 } from './utils.js';
@@ -178,12 +181,12 @@ export async function loadSingleRecipe() {
                     const forked = await res.json();
                     window.location.href = `/views/edit-recipe.html?id=${forked.recipe_id}`;
                 } else {
-                    alert('שגיאה ביצירת גרסה אישית.');
+                    showErrorToast('שגיאה ביצירת גרסה אישית.');
                     forkBtn.disabled = false;
                     forkBtn.innerHTML = `<span class="material-symbols-outlined">auto_awesome</span><span>${forkLabel}</span>`;
                 }
             } catch {
-                alert('שגיאת תקשורת.');
+                showErrorToast('שגיאת תקשורת.');
                 forkBtn.disabled = false;
                 forkBtn.innerHTML = `<span class="material-symbols-outlined">auto_awesome</span><span>${forkLabel}</span>`;
             }
@@ -238,18 +241,27 @@ export async function loadSingleRecipe() {
                 makePrivBtn.className = 'recipe-action-pill pill-neutral';
                 makePrivBtn.innerHTML = `<span class="material-symbols-outlined">lock</span><span>העבר לאישי</span>`;
                 makePrivBtn.onclick = async () => {
-                    if (!confirm('להסיר את המתכון מהמאגר הציבורי ולהשאירו בספרייה האישית שלך בלבד?')) return;
-                    const res = await fetch(`${API_BASE}/recipes/${recipe.id}/visibility`, {
-                        method: 'PATCH',
-                        headers: {
-                            'Content-Type': 'application/json',
-                            'Authorization': `Bearer ${token}`
-                        },
-                        body: JSON.stringify({ visibility: 'private' })
+                    const ok = await showConfirmToast('להסיר את המתכון מהמאגר הציבורי ולהשאירו בספרייה האישית בלבד?', {
+                        confirmText: 'העבר לאישי'
                     });
-                    if (res.ok) {
-                        showToast('המתכון הועבר למצב אישי 🔒');
-                        loadSingleRecipe();
+                    if (!ok) return;
+                    try {
+                        const res = await fetch(`${API_BASE}/recipes/${recipe.id}/visibility`, {
+                            method: 'PATCH',
+                            headers: {
+                                'Content-Type': 'application/json',
+                                'Authorization': `Bearer ${token}`
+                            },
+                            body: JSON.stringify({ visibility: 'private' })
+                        });
+                        if (res.ok) {
+                            showToast('המתכון הועבר למצב אישי');
+                            loadSingleRecipe();
+                        } else {
+                            showErrorToast('שגיאה בעדכון פרטיות המתכון.');
+                        }
+                    } catch {
+                        showErrorToast('שגיאת תקשורת.');
                     }
                 };
                 actionButtons.appendChild(makePrivBtn);
@@ -267,12 +279,24 @@ export async function loadSingleRecipe() {
             delBtn.className = 'recipe-action-pill pill-danger';
             delBtn.innerHTML = `<span class="material-symbols-outlined">delete</span><span>מחק מתכון</span>`;
             delBtn.onclick = async () => {
-                if (confirm('מחק לצמיתות?')) {
+                const ok = await showConfirmToast('למחוק את המתכון לצמיתות?', {
+                    confirmText: 'מחק לצמיתות',
+                    variant: 'danger'
+                });
+                if (!ok) return;
+                try {
                     const res = await fetch(`${API_BASE}/recipes/${recipeId}`, {
                         method: 'DELETE',
                         headers: { 'Authorization': `Bearer ${token}` }
                     });
-                    if (res.ok) window.location.href = '/views/my-recipes.html';
+                    if (res.ok) {
+                        flashToast('המתכון נמחק בהצלחה');
+                        window.location.href = '/views/my-recipes.html';
+                    } else {
+                        showErrorToast('שגיאה במחיקת המתכון.');
+                    }
+                } catch {
+                    showErrorToast('שגיאת תקשורת.');
                 }
             };
             actionButtons.appendChild(delBtn);
@@ -304,7 +328,7 @@ export async function loadEditRecipePage() {
         const headers = token ? { 'Authorization': `Bearer ${token}` } : {};
         const response = await fetch(`${API_BASE}/recipes/${recipeId}`, { headers });
         if (!response.ok) {
-            alert('לא ניתן לטעון את המתכון לעריכה.');
+            flashToast('לא ניתן לטעון את המתכון לעריכה.', 'error');
             window.location.href = '/views/my-recipes.html';
             return;
         }
@@ -366,8 +390,14 @@ export async function loadEditRecipePage() {
         const category = document.getElementById('edit-recipe-category').value;
         const wantsPublic = publicReqCtrl.isRequested();
 
-        if (title.length < 2) return alert('שם המתכון חייב להכיל לפחות 2 תווים.');
-        if (!category) return alert('נא לבחור קטגוריה למתכון.');
+        if (title.length < 2) {
+            showErrorToast('שם המתכון חייב להכיל לפחות 2 תווים.');
+            return;
+        }
+        if (!category) {
+            showErrorToast('נא לבחור קטגוריה למתכון.');
+            return;
+        }
 
         const rawIngredients = Array.from(document.querySelectorAll('#edit-ingredients-container .ingredient-row'))
             .map(row => ({
@@ -377,10 +407,12 @@ export async function loadEditRecipePage() {
             .filter(ing => ing.item || ing.weight_or_quantity);
 
         if (rawIngredients.some(ing => !ing.item)) {
-            return alert('לכל שורת מצרך עם כמות חייב להיות גם שם מצרך.');
+            showErrorToast('לכל שורת מצרך עם כמות חייב להיות גם שם מצרך.');
+            return;
         }
         if (rawIngredients.length === 0) {
-            return alert('יש להוסיף לפחות מצרך אחד למתכון.');
+            showErrorToast('יש להוסיף לפחות מצרך אחד למתכון.');
+            return;
         }
 
         const instructions = Array.from(document.querySelectorAll('#edit-instructions-container .instruction-row'))
@@ -388,7 +420,8 @@ export async function loadEditRecipePage() {
             .filter(Boolean);
 
         if (instructions.length === 0) {
-            return alert('יש להוסיף לפחות שלב הכנה אחד למתכון.');
+            showErrorToast('יש להוסיף לפחות שלב הכנה אחד למתכון.');
+            return;
         }
 
         const ingredients = rawIngredients;
@@ -424,18 +457,21 @@ export async function loadEditRecipePage() {
 
                 if (res.ok) {
                     const updated = await res.json();
+                    flashToast(updated.reapproval_required
+                        ? 'המתכון עודכן ונשלח לאישור פרסום מחדש!'
+                        : 'השינויים נשמרו בהצלחה');
                     const shareParam = (updated.visibility === 'unlisted' && updated.share_token)
                         ? `&share=${encodeURIComponent(updated.share_token)}`
                         : '';
                     window.location.href = `/views/view-recipe.html?id=${recipeId}${shareParam}`;
                 } else {
                     const errData = await res.json().catch(() => ({}));
-                    alert(errData.detail || 'שגיאה בעדכון המתכון.');
+                    showErrorToast(errData.detail || 'שגיאה בעדכון המתכון.');
                     updateBtn.innerText = 'שמור שינויים';
                     updateBtn.disabled = false;
                 }
             } catch (error) {
-                alert('שגיאת תקשורת.');
+                showErrorToast('שגיאת תקשורת.');
                 updateBtn.innerText = 'שמור שינויים';
                 updateBtn.disabled = false;
             }

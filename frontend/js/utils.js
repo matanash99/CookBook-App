@@ -31,38 +31,238 @@ export function getVisibilityBadgeHTML(visibility, publicRequestStatus = 'none')
     return baseBadge;
 }
 
-export async function toggleRecipePublicRequest({ recipeId, currentStatus, token }) {
-    const isPending = currentStatus === 'pending';
-    const method = isPending ? 'DELETE' : 'POST';
-    const res = await fetch(`${API_BASE}/recipes/${recipeId}/public-request`, {
-        method,
-        headers: { 'Authorization': `Bearer ${token}` }
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-        alert(data.detail || 'שגיאה בעדכון בקשת הפרסום.');
-        return null;
+const FLASH_TOAST_STORAGE_KEY = 'cookbook_flash_toast';
+
+const activeToastState = {
+    timer: null,
+    cancelPendingConfirm: null
+};
+
+function clearActiveToastState(resolveConfirmWith = false) {
+    if (activeToastState.timer) {
+        clearTimeout(activeToastState.timer);
+        activeToastState.timer = null;
     }
-    showToast(isPending
-        ? 'בקשת הפרסום הציבורי בוטלה'
-        : 'הבקשה לפרסום נשלחה לאישור מנהל! ⏳');
-    return data;
+    if (activeToastState.cancelPendingConfirm) {
+        const cancelFn = activeToastState.cancelPendingConfirm;
+        activeToastState.cancelPendingConfirm = null;
+        cancelFn(resolveConfirmWith);
+    }
 }
 
-export function showToast(message) {
+function getOrCreateToastElement() {
     let toast = document.getElementById('global-toast-notice');
     if (!toast) {
         toast = document.createElement('div');
         toast.id = 'global-toast-notice';
         toast.className = 'toast-notice';
+        toast.setAttribute('role', 'status');
+        toast.setAttribute('aria-live', 'polite');
+        toast.addEventListener('click', () => {
+            if (!toast.classList.contains('toast-confirm')) {
+                clearActiveToastState(false);
+                toast.classList.remove('visible');
+            }
+        });
         document.body.appendChild(toast);
     }
-    toast.textContent = message;
+    return toast;
+}
+
+export function showToast(message, typeOrOptions = 'default') {
+    const opts = typeof typeOrOptions === 'string'
+        ? { type: typeOrOptions }
+        : (typeOrOptions || {});
+    const type = opts.type || 'default';
+    const duration = opts.duration ?? (type === 'error' ? 3800 : 2800);
+
+    clearActiveToastState(false);
+    const toast = getOrCreateToastElement();
+
+    toast.className = 'toast-notice';
+    if (type === 'error') {
+        toast.classList.add('toast-error');
+        toast.innerHTML = `<span class="material-symbols-outlined toast-icon">error</span><span>${escapeHtml(message)}</span>`;
+    } else {
+        toast.innerHTML = `<span>${escapeHtml(message)}</span>`;
+    }
+
     toast.classList.add('visible');
-    clearTimeout(toast._hideTimer);
-    toast._hideTimer = setTimeout(() => {
+    activeToastState.timer = setTimeout(() => {
+        activeToastState.timer = null;
         toast.classList.remove('visible');
-    }, 2800);
+    }, duration);
+}
+
+export function showErrorToast(message, duration = 3800) {
+    showToast(message, { type: 'error', duration });
+}
+
+export function showConfirmToast(message, {
+    confirmText = 'אישור',
+    cancelText = 'ביטול',
+    variant = 'default',
+    timeoutMs = 10000
+} = {}) {
+    clearActiveToastState(false);
+    const toast = getOrCreateToastElement();
+
+    toast.className = 'toast-notice toast-confirm';
+    if (variant === 'danger') {
+        toast.classList.add('toast-confirm-danger');
+    }
+
+    const confirmBtnClass = variant === 'danger' ? 'is-danger' : 'is-primary';
+    toast.innerHTML = `
+        <span class="toast-confirm-msg">${escapeHtml(message)}</span>
+        <span class="toast-confirm-actions">
+            <button type="button" class="toast-confirm-btn ${confirmBtnClass}" data-toast-action="confirm">${escapeHtml(confirmText)}</button>
+            <button type="button" class="toast-confirm-btn is-cancel" data-toast-action="cancel">${escapeHtml(cancelText)}</button>
+        </span>
+    `;
+    toast.classList.add('visible');
+
+    return new Promise((resolve) => {
+        let settled = false;
+        let attachGuardsTimer = null;
+
+        const onOutsidePointerDown = (e) => {
+            if (!toast.contains(e.target)) {
+                finish(false, true);
+            }
+        };
+
+        const onKeyDown = (e) => {
+            if (e.key === 'Escape') {
+                finish(false, true);
+            }
+        };
+
+        const cleanupListeners = () => {
+            clearTimeout(attachGuardsTimer);
+            document.removeEventListener('pointerdown', onOutsidePointerDown, true);
+            document.removeEventListener('keydown', onKeyDown);
+        };
+
+        const finish = (result, hidePill = false) => {
+            if (settled) return;
+            settled = true;
+            cleanupListeners();
+            if (activeToastState.timer) {
+                clearTimeout(activeToastState.timer);
+                activeToastState.timer = null;
+            }
+            if (activeToastState.cancelPendingConfirm === preemptCancel) {
+                activeToastState.cancelPendingConfirm = null;
+            }
+            if (hidePill) {
+                toast.classList.remove('visible');
+            }
+            resolve(Boolean(result));
+        };
+
+        const preemptCancel = (val = false) => finish(val, false);
+        activeToastState.cancelPendingConfirm = preemptCancel;
+
+        toast.querySelector('[data-toast-action="confirm"]')?.addEventListener('click', (e) => {
+            e.stopPropagation();
+            finish(true, true);
+        });
+
+        toast.querySelector('[data-toast-action="cancel"]')?.addEventListener('click', (e) => {
+            e.stopPropagation();
+            finish(false, true);
+        });
+
+        attachGuardsTimer = setTimeout(() => {
+            if (settled) return;
+            document.addEventListener('pointerdown', onOutsidePointerDown, true);
+            document.addEventListener('keydown', onKeyDown);
+        }, 0);
+
+        activeToastState.timer = setTimeout(() => {
+            finish(false, true);
+        }, timeoutMs);
+    });
+}
+
+export function flashToast(message, type = 'default') {
+    try {
+        sessionStorage.setItem(FLASH_TOAST_STORAGE_KEY, JSON.stringify({ message, type }));
+    } catch {
+        // ignore storage quota errors
+    }
+}
+
+export function consumeFlashToast() {
+    try {
+        const raw = sessionStorage.getItem(FLASH_TOAST_STORAGE_KEY);
+        if (!raw) return;
+        sessionStorage.removeItem(FLASH_TOAST_STORAGE_KEY);
+        const parsed = JSON.parse(raw);
+        if (parsed && parsed.message) {
+            showToast(parsed.message, parsed.type || 'default');
+        }
+    } catch {
+        sessionStorage.removeItem(FLASH_TOAST_STORAGE_KEY);
+    }
+}
+
+async function copyTextToClipboard(text) {
+    if (navigator.clipboard && window.isSecureContext) {
+        try {
+            await navigator.clipboard.writeText(text);
+            return true;
+        } catch {
+            // fall through to textarea fallback
+        }
+    }
+
+    try {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.setAttribute('readonly', '');
+        ta.style.cssText = 'position:fixed; top:-9999px; left:-9999px; opacity:0;';
+        document.body.appendChild(ta);
+        ta.select();
+        ta.setSelectionRange(0, text.length);
+        const copied = document.execCommand('copy');
+        ta.remove();
+        return Boolean(copied);
+    } catch {
+        return false;
+    }
+}
+
+export async function toggleRecipePublicRequest({ recipeId, currentStatus, token }) {
+    const isPending = currentStatus === 'pending';
+    const confirmed = await showConfirmToast(
+        isPending
+            ? 'לבטל את בקשת הפרסום במאגר הציבורי?'
+            : 'לשלוח בקשה לפרסום המתכון במאגר הציבורי (באישור מנהל)?',
+        { confirmText: isPending ? 'בטל בקשה' : 'שלח בקשה' }
+    );
+    if (!confirmed) return null;
+
+    const method = isPending ? 'DELETE' : 'POST';
+    try {
+        const res = await fetch(`${API_BASE}/recipes/${recipeId}/public-request`, {
+            method,
+            headers: { 'Authorization': `Bearer ${token}` }
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+            showErrorToast(data.detail || 'שגיאה בעדכון בקשת הפרסום.');
+            return null;
+        }
+        showToast(isPending
+            ? 'בקשת הפרסום הציבורי בוטלה'
+            : 'הבקשה לפרסום נשלחה לאישור מנהל!');
+        return data;
+    } catch {
+        showErrorToast('שגיאת תקשורת.');
+        return null;
+    }
 }
 
 export async function shareOrCopyRecipeLink({ recipeId, title, visibility, shareToken, token }) {
@@ -71,24 +271,32 @@ export async function shareOrCopyRecipeLink({ recipeId, title, visibility, share
 
     // If currently private, upgrade to unlisted so family members can open the link
     if (activeVisibility === 'private') {
-        const confirmShare = confirm('המתכון מוגדר כרגע כ"אישי". להפעיל עבורו קישור פרטי לשיתוף עם המשפחה (עדיין יישאר מוסתר מהמאגר הציבורי)?');
+        const confirmShare = await showConfirmToast(
+            'להפעיל קישור פרטי לשיתוף עם המשפחה? (יישאר מוסתר מהמאגר הציבורי)',
+            { confirmText: 'הפעל ושתף' }
+        );
         if (!confirmShare) return null;
 
-        const res = await fetch(`${API_BASE}/recipes/${recipeId}/visibility`, {
-            method: 'PATCH',
-            headers: {
-                'Content-Type': 'application/json',
-                'Authorization': `Bearer ${token}`
-            },
-            body: JSON.stringify({ visibility: 'unlisted' })
-        });
-        if (!res.ok) {
-            alert('שגיאה ביצירת קישור שיתוף.');
+        try {
+            const res = await fetch(`${API_BASE}/recipes/${recipeId}/visibility`, {
+                method: 'PATCH',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': `Bearer ${token}`
+                },
+                body: JSON.stringify({ visibility: 'unlisted' })
+            });
+            if (!res.ok) {
+                showErrorToast('שגיאה ביצירת קישור שיתוף.');
+                return null;
+            }
+            const updated = await res.json();
+            activeVisibility = updated.visibility;
+            activeShareToken = updated.share_token;
+        } catch {
+            showErrorToast('שגיאת תקשורת ביצירת קישור השיתוף.');
             return null;
         }
-        const updated = await res.json();
-        activeVisibility = updated.visibility;
-        activeShareToken = updated.share_token;
     }
 
     const url = new URL(`${window.location.origin}/views/view-recipe.html`);
@@ -113,11 +321,11 @@ export async function shareOrCopyRecipeLink({ recipeId, title, visibility, share
         }
     }
 
-    try {
-        await navigator.clipboard.writeText(shareUrl);
-        showToast('הקישור למתכון הועתק! ניתן להדביק בוואטסאפ 🔗');
-    } catch {
-        prompt('העתק את הקישור לשיתוף:', shareUrl);
+    const copied = await copyTextToClipboard(shareUrl);
+    if (copied) {
+        showToast('הקישור למתכון הועתק! ניתן להדביק בוואטסאפ');
+    } else {
+        showErrorToast('לא ניתן היה להעתיק אוטומטית את הקישור.');
     }
 
     return { visibility: activeVisibility, shareToken: activeShareToken, url: shareUrl };
