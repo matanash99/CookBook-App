@@ -45,35 +45,26 @@
         </select>
 
         <div class="visibility-selector-box" id="edit-visibility-box">
-            <span class="visibility-selector-label">פרטיות ושיתוף המתכון:</span>
-            <div class="visibility-options">
-                <label class="visibility-option selected" data-vis="private">
-                    <input type="radio" name="edit-recipe-visibility" value="private" checked>
-                    <span class="visibility-option-header">
-                        <span class="material-symbols-outlined" style="font-size:18px;">lock</span>
-                        אישי
-                    </span>
-                    <span class="visibility-option-desc">בספרייה האישית שלך בלבד.</span>
-                </label>
-
-                <label class="visibility-option" data-vis="unlisted">
-                    <input type="radio" name="edit-recipe-visibility" value="unlisted">
-                    <span class="visibility-option-header">
-                        <span class="material-symbols-outlined" style="font-size:18px;">link</span>
-                        שיתוף בקישור
-                    </span>
-                    <span class="visibility-option-desc">לבעלי קישור בלבד (מוסתר מהמאגר הציבורי).</span>
-                </label>
-
-                <label class="visibility-option" data-vis="public">
-                    <input type="radio" name="edit-recipe-visibility" value="public">
-                    <span class="visibility-option-header">
-                        <span class="material-symbols-outlined" style="font-size:18px;">public</span>
-                        ציבורי בקהילה
-                    </span>
-                    <span class="visibility-option-desc">גלוי לכולם במגזין המתכונים הציבורי.</span>
-                </label>
+            <div class="private-default-notice" id="edit-privacy-status-notice">
+                <span class="material-symbols-outlined" style="font-size:20px; margin-top:2px;">lock</span>
+                <div id="edit-privacy-status-text">
+                    <strong>מתכון בספרייה האישית שלך</strong>
+                    <div class="visibility-option-desc">רק את/ה יכול/ה לראות את המתכון (או מי שקיבל ממך קישור שיתוף פרטי).</div>
+                </div>
             </div>
+
+            <label class="visibility-option public-request-card" id="edit-public-request-card">
+                <div class="public-request-row">
+                    <input type="checkbox" id="edit-request-public-checkbox">
+                    <div>
+                        <span class="visibility-option-header" id="edit-request-public-title">
+                            <span class="material-symbols-outlined" style="font-size:18px;">public</span>
+                            הגש בקשה לפרסום במאגר הציבורי
+                        </span>
+                        <span class="visibility-option-desc" id="edit-request-public-desc">שלח את המתכון לבדיקת מנהל המערכת לפרסום במגזין הציבורי.</span>
+                    </div>
+                </div>
+            </label>
             <div id="edit-similar-recipes-warning" class="similar-recipes-warning"></div>
         </div>
         

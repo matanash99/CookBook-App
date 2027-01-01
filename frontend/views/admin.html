@@ -13,11 +13,157 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="default">
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@24,400,0,0" />
     <style>
-        .admin-tabs { display: flex; gap: 10px; margin-bottom: 20px; border-bottom: 2px solid var(--color-secondary); padding-bottom: 10px; }
-        .admin-tab { background: transparent; border: none; font-size: 1.2rem; font-weight: 700; color: var(--color-dark); opacity: 0.5; padding: 10px 20px; cursor: pointer; transition: opacity 0.2s; border-radius: 4px 4px 0 0; }
+        .admin-tabs { display: flex; gap: 10px; margin-bottom: 20px; border-bottom: 2px solid var(--color-secondary); padding-bottom: 10px; flex-wrap: wrap; }
+        .admin-tab { background: transparent; border: none; font-size: 1.15rem; font-weight: 700; color: var(--color-dark); opacity: 0.55; padding: 10px 18px; cursor: pointer; transition: opacity 0.2s; border-radius: 4px 4px 0 0; width: auto; display: inline-flex; align-items: center; gap: 8px; }
+        .admin-tab:hover { background: rgba(0,0,0,0.04); color: var(--color-dark); opacity: 0.85; }
         .admin-tab.active { opacity: 1; border-bottom: 3px solid var(--color-accent); margin-bottom: -12px; }
         .admin-panel { display: none; }
         .admin-panel.active { display: block; }
+
+        .pending-count-pill {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            min-width: 22px;
+            height: 22px;
+            padding: 0 7px;
+            border-radius: 999px;
+            background: var(--color-accent);
+            color: #fff;
+            font-family: 'Heebo', sans-serif;
+            -webkit-text-stroke: 0;
+            letter-spacing: 0;
+            font-size: 0.8rem;
+            font-weight: 700;
+        }
+
+        .review-request-card {
+            background: #ffffff;
+            border: 1px solid #e0e0e0;
+            border-right: 4px solid #f39c12;
+            border-radius: 8px;
+            padding: 22px;
+            margin-bottom: 20px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.05);
+            font-family: 'Heebo', sans-serif;
+            letter-spacing: 0.2px;
+            -webkit-text-stroke: 0;
+        }
+
+        .review-card-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            gap: 16px;
+            flex-wrap: wrap;
+            border-bottom: 1px solid #eee;
+            padding-bottom: 14px;
+            margin-bottom: 16px;
+        }
+
+        .review-card-title {
+            font-family: var(--font-serif);
+            font-size: 1.9rem;
+            margin: 0 0 4px 0;
+            line-height: 1.15;
+        }
+
+        .review-card-meta {
+            color: #555;
+            font-size: 0.9rem;
+        }
+
+        .review-category-box {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+
+        .review-category-box select {
+            width: auto;
+            margin: 0;
+            padding: 7px 12px;
+            border-radius: 6px;
+            font-family: 'Heebo', sans-serif;
+            font-size: 0.92rem;
+        }
+
+        .review-body-grid {
+            display: grid;
+            grid-template-columns: 1fr 1.6fr;
+            gap: 24px;
+            margin-bottom: 18px;
+        }
+
+        @media (max-width: 700px) {
+            .review-body-grid {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        .review-section-box {
+            background: #fafafa;
+            border: 1px solid #ececec;
+            border-radius: 6px;
+            padding: 12px 16px;
+        }
+
+        .review-section-box h4 {
+            margin: 0 0 8px 0;
+            font-family: 'Heebo', sans-serif;
+            -webkit-text-stroke: 0;
+            font-size: 0.98rem;
+            border-bottom: 1px solid #e2e2e2;
+            padding-bottom: 6px;
+        }
+
+        .review-section-box ul,
+        .review-section-box ol {
+            margin: 0;
+            padding-right: 20px;
+            font-size: 0.93rem;
+            line-height: 1.55;
+        }
+
+        .review-section-box li {
+            margin-bottom: 6px;
+            font-size: 0.93rem;
+        }
+
+        .review-actions-bar {
+            display: flex;
+            gap: 10px;
+            align-items: center;
+            flex-wrap: wrap;
+            border-top: 1px solid #eee;
+            padding-top: 14px;
+        }
+
+        .review-reject-note {
+            flex: 1;
+            min-width: 220px;
+            margin: 0 !important;
+            padding: 9px 12px !important;
+            border-radius: 6px !important;
+            font-family: 'Heebo', sans-serif !important;
+            letter-spacing: 0.2px !important;
+            -webkit-text-stroke: 0 !important;
+            font-size: 0.9rem !important;
+        }
+
+        .review-empty-box {
+            background: #ffffff;
+            border: 1px dashed #ccc;
+            border-radius: 8px;
+            padding: 36px 20px;
+            text-align: center;
+            font-family: 'Heebo', sans-serif;
+            letter-spacing: 0.2px;
+            -webkit-text-stroke: 0;
+            color: #555;
+            font-size: 1.05rem;
+        }
         
         .admin-filters { display: flex; gap: 10px; margin-bottom: 20px; flex-wrap: wrap; }
         .admin-filters input, .admin-filters select { padding: 8px; border-radius: 4px; border: 1px solid #ccc; font-family: var(--font-sans); }
@@ -60,12 +206,29 @@
         <h1 style="text-align: right; margin-bottom: 30px;">ניהול מערכת</h1>
         
         <div class="admin-tabs">
-            <button class="admin-tab active" data-target="recipes-panel">ניהול מתכונים</button>
+            <button class="admin-tab active" data-target="review-panel" id="admin-review-tab-btn">
+                <span>בקשות לפרסום</span>
+                <span id="pending-requests-badge" class="pending-count-pill" style="display: none;">0</span>
+            </button>
+            <button class="admin-tab" data-target="recipes-panel">ניהול מתכונים</button>
             <button class="admin-tab" data-target="users-panel">ניהול משתמשים</button>
         </div>
 
+        <!-- PUBLIC REQUESTS REVIEW PANEL -->
+        <div id="review-panel" class="admin-panel active">
+            <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 16px;">
+                <p style="margin: 0; color: #555; font-family: 'Heebo', sans-serif; letter-spacing: 0.2px; -webkit-text-stroke: 0;">
+                    מתכונים שמשתמשים ביקשו לפרסם במאגר הציבורי. אישור יפרסם את המתכון לכולם; דחייה תשאיר אותו בספרייה האישית של המשתמש.
+                </p>
+                <button type="button" id="refresh-requests-btn" class="action-btn" style="background: #2c3e50; border-color: #2c3e50; padding: 7px 14px;">רענן רשימה</button>
+            </div>
+            <div id="admin-review-list">
+                <div class="review-empty-box">טוען בקשות לפרסום...</div>
+            </div>
+        </div>
+
         <!-- RECIPES PANEL -->
-        <div id="recipes-panel" class="admin-panel active">
+        <div id="recipes-panel" class="admin-panel">
             <div class="admin-filters">
                 <input type="text" id="admin-search" placeholder="חיפוש מתכון (שם)...">
                 <select id="admin-category">
@@ -74,6 +237,7 @@
                 </select>
                 <select id="admin-visibility">
                     <option value="all">כל הסטטוסים</option>
+                    <option value="pending_public">⏳ ממתינים לאישור פרסום</option>
                     <option value="public">🌍 ציבורי בקהילה</option>
                     <option value="unlisted">🔗 שיתוף בקישור</option>
                     <option value="private">🔒 אישי</option>

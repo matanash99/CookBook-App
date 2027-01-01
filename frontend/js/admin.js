@@ -31,10 +31,16 @@ export function setupAdminDashboard() {
 
             if (tab.dataset.target === 'users-panel') {
                 loadAdminUsers();
+            } else if (tab.dataset.target === 'review-panel') {
+                loadPublicRequests();
             } else {
                 loadAdminRecipes();
             }
         });
+    });
+
+    document.getElementById('refresh-requests-btn')?.addEventListener('click', () => {
+        loadPublicRequests();
     });
 
     // Populate Category Dropdown
@@ -86,8 +92,169 @@ export function setupAdminDashboard() {
         loadAdminRecipes();
     });
 
-    // Initial Load
-    loadAdminRecipes();
+    // Initial Load: review queue + background count
+    loadPublicRequests();
+}
+
+function updatePendingBadge(count) {
+    const badge = document.getElementById('pending-requests-badge');
+    if (!badge) return;
+    const num = Number(count) || 0;
+    badge.textContent = String(num);
+    badge.style.display = num > 0 ? 'inline-flex' : 'none';
+}
+
+async function loadPublicRequests() {
+    const token = localStorage.getItem('token');
+    const container = document.getElementById('admin-review-list');
+    if (!container) return;
+
+    try {
+        const response = await fetch(`${API_BASE}/admin/public-requests`, {
+            headers: { 'Authorization': `Bearer ${token}` }
+        });
+
+        if (!response.ok) {
+            container.innerHTML = '<div class="review-empty-box">שגיאה בטעינת בקשות הפרסום.</div>';
+            return;
+        }
+
+        const data = await response.json();
+        const requests = data.requests || [];
+        updatePendingBadge(data.total ?? requests.length);
+        renderPublicRequests(requests);
+    } catch (e) {
+        console.error(e);
+        container.innerHTML = '<div class="review-empty-box">שגיאת רשת בטעינת הבקשות.</div>';
+    }
+}
+
+function renderPublicRequests(requests) {
+    const container = document.getElementById('admin-review-list');
+    if (!container) return;
+    container.innerHTML = '';
+
+    if (requests.length === 0) {
+        container.innerHTML = '<div class="review-empty-box">אין כרגע בקשות פרסום הממתינות לבדיקה.</div>';
+        return;
+    }
+
+    requests.forEach(req => {
+        const card = document.createElement('div');
+        card.className = 'review-request-card';
+
+        const requestedDate = req.public_requested_at
+            ? new Date(req.public_requested_at).toLocaleString('he-IL', { dateStyle: 'short', timeStyle: 'short' })
+            : new Date(req.created_at).toLocaleDateString('he-IL');
+        const ownerEmailPart = req.owner_email ? ` (${escapeHtml(req.owner_email)})` : '';
+
+        const catOptionsHtml = RECIPE_CATEGORIES.map(cat => {
+            const selected = cat === req.category ? 'selected' : '';
+            return `<option value="${escapeHtml(cat)}" ${selected}>${escapeHtml(cat)}</option>`;
+        }).join('');
+
+        const imageHtml = req.image_url
+            ? `<img src="${escapeHtml(req.image_url)}" alt="" style="width:100%; max-height:240px; object-fit:cover; border-radius:6px; margin-bottom:16px;">`
+            : '';
+
+        const ingredientsHtml = (req.ingredients || []).length > 0
+            ? req.ingredients.map(i => `<li><strong>${escapeHtml(i.amount)}</strong> ${escapeHtml(i.item)}</li>`).join('')
+            : '<li>ללא מצרכים</li>';
+
+        const instructionsHtml = (req.instructions || []).length > 0
+            ? req.instructions.map(step => `<li>${escapeHtml(step)}</li>`).join('')
+            : '<li>ללא הוראות הכנה</li>';
+
+        card.innerHTML = `
+            <div class="review-card-header">
+                <div>
+                    <h2 class="review-card-title">${escapeHtml(req.title)}</h2>
+                    <div class="review-card-meta">
+                        מאת <strong>${escapeHtml(req.owner)}</strong>${ownerEmailPart} · הוגש ב-${requestedDate} · מזהה #${req.id}
+                    </div>
+                </div>
+                <div class="review-category-box">
+                    <label style="font-size:0.88rem; font-weight:700;">קטגוריה:</label>
+                    <select class="review-cat-select">${catOptionsHtml}</select>
+                    <button type="button" class="action-btn btn-view" onclick="window.open('/views/view-recipe.html?id=${req.id}', '_blank')">צפה בעמוד מלא ↗</button>
+                </div>
+            </div>
+
+            ${imageHtml}
+
+            <div class="review-body-grid">
+                <div class="review-section-box">
+                    <h4>מצרכים (${(req.ingredients || []).length})</h4>
+                    <ul>${ingredientsHtml}</ul>
+                </div>
+                <div class="review-section-box">
+                    <h4>הוראות הכנה (${(req.instructions || []).length})</h4>
+                    <ol>${instructionsHtml}</ol>
+                </div>
+            </div>
+
+            <div class="review-actions-bar">
+                <button type="button" class="action-btn btn-publish review-approve-btn" style="padding: 9px 18px; font-size: 0.95rem;">✓ אשר ופרסם במאגר הציבורי</button>
+                <input type="text" class="review-reject-note" maxlength="300" placeholder="סיבת דחייה למעלה המתכון (אופציונלי, למשל: חסרות כמויות)...">
+                <button type="button" class="action-btn btn-danger review-reject-btn" style="padding: 9px 16px; font-size: 0.95rem;">✕ דחה בקשה</button>
+            </div>
+        `;
+
+        const catSelect = card.querySelector('.review-cat-select');
+        const noteInput = card.querySelector('.review-reject-note');
+        const approveBtn = card.querySelector('.review-approve-btn');
+        const rejectBtn = card.querySelector('.review-reject-btn');
+
+        approveBtn.addEventListener('click', () => {
+            submitAdminReview(req.id, {
+                action: 'approve',
+                category: catSelect ? catSelect.value : req.category
+            }, approveBtn, rejectBtn);
+        });
+
+        rejectBtn.addEventListener('click', () => {
+            submitAdminReview(req.id, {
+                action: 'reject',
+                note: noteInput ? noteInput.value.trim() : ''
+            }, approveBtn, rejectBtn);
+        });
+
+        container.appendChild(card);
+    });
+}
+
+async function submitAdminReview(recipeId, payload, approveBtn, rejectBtn) {
+    const token = localStorage.getItem('token');
+    if (approveBtn) approveBtn.disabled = true;
+    if (rejectBtn) rejectBtn.disabled = true;
+
+    try {
+        const response = await fetch(`${API_BASE}/admin/recipes/${recipeId}/review`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Authorization': `Bearer ${token}`
+            },
+            body: JSON.stringify(payload)
+        });
+
+        const data = await response.json().catch(() => ({}));
+        if (response.ok) {
+            showToast(payload.action === 'approve'
+                ? 'המתכון אושר ופורסם במאגר הציבורי! 🌍'
+                : 'בקשת הפרסום נדחתה (המתכון נשמר בספרייה האישית של המשתמש)');
+            loadPublicRequests();
+        } else {
+            alert(data.detail || 'שגיאה בביצוע הפעולה');
+            if (approveBtn) approveBtn.disabled = false;
+            if (rejectBtn) rejectBtn.disabled = false;
+        }
+    } catch (e) {
+        console.error(e);
+        alert('שגיאת רשת');
+        if (approveBtn) approveBtn.disabled = false;
+        if (rejectBtn) rejectBtn.disabled = false;
+    }
 }
 
 async function loadAdminRecipes() {
@@ -111,6 +278,9 @@ async function loadAdminRecipes() {
         }
 
         const data = await response.json();
+        if (data.pending_requests_count !== undefined) {
+            updatePendingBadge(data.pending_requests_count);
+        }
         renderRecipesTable(data.recipes);
         updatePagination(data.total);
 
@@ -145,7 +315,7 @@ function renderRecipesTable(recipes) {
             <td>${r.id}</td>
             <td><strong>${escapeHtml(r.title)}</strong><br><small>${date}</small>${forkBadge}</td>
             <td>${escapeHtml(r.category)}</td>
-            <td>${getVisibilityBadgeHTML(vis)}</td>
+            <td>${getVisibilityBadgeHTML(vis, r.public_request_status)}</td>
             <td>${r.views ?? 0}</td>
             <td>${escapeHtml(r.owner)}</td>
             <td>

@@ -3,7 +3,8 @@ import {
     escapeHtml,
     getVisibilityBadgeHTML,
     shareOrCopyRecipeLink,
-    showToast
+    showToast,
+    toggleRecipePublicRequest
 } from './utils.js';
 
 let allCookbookRecipes = [];
@@ -487,6 +488,7 @@ function handleInitialLibraryRoute() {
     const params = new URLSearchParams(window.location.search);
     const recipeIdParam = parseInt(params.get('recipe') || '', 10);
     const wasJustSaved = params.get('saved') === '1';
+    const wasPublicRequested = params.get('requested') === '1';
     const binderParam = params.get('binder');
 
     if (!Number.isNaN(recipeIdParam)) {
@@ -506,7 +508,9 @@ function handleInitialLibraryRoute() {
             });
 
             if (wasJustSaved) {
-                showToast('המתכון נשמר בספרייה שלך!');
+                showToast(wasPublicRequested
+                    ? 'המתכון נשמר בספרייה שלך ונשלח לאישור פרסום! ⏳'
+                    : 'המתכון נשמר בספרייה שלך!');
             }
             return;
         }
@@ -598,7 +602,7 @@ function turnPage(newIndex) {
 function renderTocBadges(recipe) {
     const badges = [];
     if (recipe.is_mine) {
-        badges.push(getVisibilityBadgeHTML(recipe.visibility || 'private'));
+        badges.push(getVisibilityBadgeHTML(recipe.visibility || 'private', recipe.public_request_status));
         if (recipe.parent_recipe_id) {
             badges.push(`<span class="vis-badge vis-fork"><span class="material-symbols-outlined" style="font-size:13px;">auto_awesome</span>גרסה שלי</span>`);
         }
@@ -659,7 +663,7 @@ async function renderPage() {
             const currentUserId = parseInt(localStorage.getItem('user_id'));
             const isMine = fullRecipe.owner_id === currentUserId;
 
-            let metaBadges = getVisibilityBadgeHTML(fullRecipe.visibility);
+            let metaBadges = getVisibilityBadgeHTML(fullRecipe.visibility, fullRecipe.public_request_status);
             if (!isMine && fullRecipe.owner_username) {
                 metaBadges += ` <span class="vis-badge vis-saved">מאת ${escapeHtml(fullRecipe.owner_username)}</span>`;
             }
@@ -668,6 +672,19 @@ async function renderPage() {
                     ? ` של ${escapeHtml(fullRecipe.parent_recipe.owner_username)}`
                     : '';
                 metaBadges += ` <span class="vis-badge vis-fork"><span class="material-symbols-outlined" style="font-size:13px;">auto_awesome</span>מבוסס על "${escapeHtml(fullRecipe.parent_recipe.title)}"${parentAuthor}</span>`;
+            }
+
+            let rejectionBannerHtml = '';
+            if (isMine && fullRecipe.public_request_status === 'rejected') {
+                const noteHtml = fullRecipe.public_review_note
+                    ? `<br><strong>הערת המנהל:</strong> ${escapeHtml(fullRecipe.public_review_note)}`
+                    : '';
+                rejectionBannerHtml = `
+                    <div class="review-rejection-banner">
+                        <strong>בקשת הפרסום במאגר הציבורי נדחתה.</strong>${noteHtml}
+                        <br><small>ניתן לערוך את המתכון ולהגיש בקשה לפרסום מחדש.</small>
+                    </div>
+                `;
             }
 
             let html = `
@@ -680,6 +697,7 @@ async function renderPage() {
                         </div>
                     </div>
                 </div>
+                ${rejectionBannerHtml}
             `;
 
             if (fullRecipe.image_url) {
@@ -713,7 +731,11 @@ async function renderPage() {
                     <button type="button" class="remove-btn" id="binder-toc-btn" style="width: auto;">חזור לתוכן העניינים</button>
                     ${isMine
                         ? `<button type="button" class="remove-btn" id="binder-edit-btn" style="width: auto; background: #f1c40f; color: #1a1a1a; border-color: #d4ac0d;">ערוך מתכון</button>
-                           <button type="button" class="remove-btn" id="binder-share-btn" style="width: auto; background: #1f6feb; color: #fff; border-color: #1f6feb;">🔗 שתף עם המשפחה</button>`
+                           <button type="button" class="remove-btn" id="binder-share-btn" style="width: auto; background: #1f6feb; color: #fff; border-color: #1f6feb;">🔗 שתף עם המשפחה</button>
+                           ${fullRecipe.visibility !== 'public'
+                               ? `<button type="button" class="remove-btn" id="binder-public-req-btn" style="width: auto; background: ${fullRecipe.public_request_status === 'pending' ? '#f39c12' : '#2e7d32'}; color: #fff; border-color: ${fullRecipe.public_request_status === 'pending' ? '#d68910' : '#2e7d32'};">${fullRecipe.public_request_status === 'pending' ? '⏳ בטל בקשת פרסום' : '🌍 בקש פרסום לקהילה'}</button>`
+                               : ''
+                           }`
                         : `<button type="button" class="remove-btn" id="binder-fork-btn" style="width: auto; background: #6a1b9a; color: #fff; border-color: #6a1b9a;">✨ צור גרסה משלי</button>`
                     }
                 </div>
@@ -725,6 +747,22 @@ async function renderPage() {
 
             pageContent.querySelector('#binder-edit-btn')?.addEventListener('click', () => {
                 window.location.href = `/views/edit-recipe.html?id=${fullRecipe.id}`;
+            });
+
+            pageContent.querySelector('#binder-public-req-btn')?.addEventListener('click', async (ev) => {
+                const btn = ev.currentTarget;
+                btn.disabled = true;
+                const updated = await toggleRecipePublicRequest({
+                    recipeId: fullRecipe.id,
+                    currentStatus: fullRecipe.public_request_status,
+                    token
+                });
+                if (updated) {
+                    recipeSummary.public_request_status = updated.public_request_status;
+                    renderPage();
+                } else {
+                    btn.disabled = false;
+                }
             });
 
             pageContent.querySelector('#binder-share-btn')?.addEventListener('click', async () => {

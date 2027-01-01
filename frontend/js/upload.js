@@ -4,7 +4,7 @@ import { mountRecipeScanner } from './scanner.js';
 import {
     appendIngredientRow,
     appendInstructionRow,
-    setupVisibilityController
+    setupPublicRequestCheckbox
 } from './utils.js';
 
 export function setupUpload() {
@@ -27,12 +27,12 @@ export function setupUpload() {
     const addInstructionBtn = document.getElementById('add-instruction-btn');
     const manualEntryBtn = document.getElementById('manual-entry-btn');
 
-    const visibilityCtrl = setupVisibilityController({
-        boxId: 'upload-visibility-box',
-        radioName: 'recipe-visibility',
+    const publicReqCtrl = setupPublicRequestCheckbox({
+        checkboxId: 'request-public-checkbox',
+        cardId: 'upload-public-request-card',
         titleInputId: 'recipe-title',
         warningBoxId: 'similar-recipes-warning',
-        initialVisibility: 'private'
+        initialChecked: false
     });
 
     function applyDraftMetadata(data, { overwrite = false } = {}) {
@@ -63,7 +63,7 @@ export function setupUpload() {
     function populateReviewSection(data) {
         ingredientsContainer.innerHTML = '';
         instructionsContainer.innerHTML = '';
-        visibilityCtrl.setVisibility('private');
+        publicReqCtrl.setRequested(false);
         applyDraftMetadata(data, { overwrite: true });
         appendScannedData(data);
     }
@@ -93,7 +93,7 @@ export function setupUpload() {
 
             document.getElementById('recipe-title').value = '';
             document.getElementById('recipe-category').value = '';
-            visibilityCtrl.setVisibility('private');
+            publicReqCtrl.setRequested(false);
             ingredientsContainer.innerHTML = '';
             instructionsContainer.innerHTML = '';
 
@@ -111,7 +111,7 @@ export function setupUpload() {
         saveBtn.addEventListener('click', async () => {
             const title = document.getElementById('recipe-title').value.trim();
             const category = document.getElementById('recipe-category').value;
-            const visibility = visibilityCtrl.getVisibility();
+            const requestPublic = publicReqCtrl.isRequested();
             const token = localStorage.getItem('token');
 
             if (title.length < 2) return alert('שם המתכון חייב להכיל לפחות 2 תווים.');
@@ -143,7 +143,7 @@ export function setupUpload() {
             const dishImageInput = document.getElementById('dish-image-upload');
 
             const sendToServer = async (base64Image) => {
-                const payload = { title, category, visibility, ingredients, instructions };
+                const payload = { title, category, request_public: requestPublic, ingredients, instructions };
 
                 if (base64Image) {
                     payload.image_url = base64Image;
@@ -161,7 +161,8 @@ export function setupUpload() {
 
                     if (response.ok) {
                         const newRecipe = await response.json();
-                        window.location.href = `/views/my-recipes.html?recipe=${encodeURIComponent(newRecipe.recipe_id)}&saved=1`;
+                        const reqSuffix = newRecipe.public_request_status === 'pending' ? '&requested=1' : '';
+                        window.location.href = `/views/my-recipes.html?recipe=${encodeURIComponent(newRecipe.recipe_id)}&saved=1${reqSuffix}`;
                     } else {
                         const errData = await response.json().catch(() => ({}));
                         alert(errData.detail || 'שגיאה בשמירת המתכון.');

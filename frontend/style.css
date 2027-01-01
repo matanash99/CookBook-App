@@ -895,6 +895,71 @@ main h1 {
     border: 1px solid #ffcc80;
 }
 
+.vis-badge.vis-pending {
+    background: #fff8e1;
+    color: #b26a00;
+    border: 1px solid #ffe082;
+}
+
+.vis-badge.vis-rejected {
+    background: #fdecea;
+    color: #b71c1c;
+    border: 1px solid #f5c6cb;
+}
+
+.private-default-notice {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    margin-bottom: 12px;
+    padding: 10px 12px;
+    background: #ffffff;
+    border: 1px solid #e3e6e8;
+    border-radius: 8px;
+    font-family: 'Heebo', sans-serif;
+    letter-spacing: 0.2px;
+    -webkit-text-stroke: 0;
+    font-size: 0.92rem;
+    color: var(--color-dark);
+}
+
+.public-request-card {
+    width: 100%;
+    box-sizing: border-box;
+}
+
+.public-request-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    width: 100%;
+}
+
+.public-request-row input[type="checkbox"] {
+    width: 20px !important;
+    height: 20px !important;
+    margin: 2px 0 0 0 !important;
+    padding: 0 !important;
+    accent-color: var(--color-dark);
+    flex-shrink: 0;
+    cursor: pointer;
+}
+
+.review-rejection-banner {
+    margin: 12px 0 18px 0;
+    padding: 12px 14px;
+    background: #fdecea;
+    border: 1px solid #f5c6cb;
+    border-right: 4px solid #c0392b;
+    border-radius: 6px;
+    font-family: 'Heebo', sans-serif;
+    letter-spacing: 0.2px;
+    -webkit-text-stroke: 0;
+    font-size: 0.9rem;
+    color: #7f1d1d;
+    line-height: 1.45;
+}
+
 .lineage-banner {
     display: none;
     margin-bottom: 20px;

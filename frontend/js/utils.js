@@ -14,14 +14,39 @@ export function goToRecipe(id, shareToken = null) {
     window.location.href = `/views/view-recipe.html?id=${id}${shareSuffix}`;
 }
 
-export function getVisibilityBadgeHTML(visibility) {
-    if (visibility === 'private') {
-        return `<span class="vis-badge vis-private"><span class="material-symbols-outlined" style="font-size:14px;">lock</span>אישי</span>`;
+export function getVisibilityBadgeHTML(visibility, publicRequestStatus = 'none') {
+    if (visibility === 'public') {
+        return `<span class="vis-badge vis-public"><span class="material-symbols-outlined" style="font-size:14px;">public</span>ציבורי</span>`;
     }
-    if (visibility === 'unlisted') {
-        return `<span class="vis-badge vis-unlisted"><span class="material-symbols-outlined" style="font-size:14px;">link</span>קישור למשפחה</span>`;
+    const baseBadge = visibility === 'unlisted'
+        ? `<span class="vis-badge vis-unlisted"><span class="material-symbols-outlined" style="font-size:14px;">link</span>קישור למשפחה</span>`
+        : `<span class="vis-badge vis-private"><span class="material-symbols-outlined" style="font-size:14px;">lock</span>אישי</span>`;
+
+    if (publicRequestStatus === 'pending') {
+        return `${baseBadge} <span class="vis-badge vis-pending"><span class="material-symbols-outlined" style="font-size:14px;">hourglass_top</span>ממתין לאישור פרסום</span>`;
     }
-    return `<span class="vis-badge vis-public"><span class="material-symbols-outlined" style="font-size:14px;">public</span>ציבורי</span>`;
+    if (publicRequestStatus === 'rejected') {
+        return `${baseBadge} <span class="vis-badge vis-rejected"><span class="material-symbols-outlined" style="font-size:14px;">error</span>בקשת פרסום נדחתה</span>`;
+    }
+    return baseBadge;
+}
+
+export async function toggleRecipePublicRequest({ recipeId, currentStatus, token }) {
+    const isPending = currentStatus === 'pending';
+    const method = isPending ? 'DELETE' : 'POST';
+    const res = await fetch(`${API_BASE}/recipes/${recipeId}/public-request`, {
+        method,
+        headers: { 'Authorization': `Bearer ${token}` }
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+        alert(data.detail || 'שגיאה בעדכון בקשת הפרסום.');
+        return null;
+    }
+    showToast(isPending
+        ? 'בקשת הפרסום הציבורי בוטלה'
+        : 'הבקשה לפרסום נשלחה לאישור מנהל! ⏳');
+    return data;
 }
 
 export function showToast(message) {
@@ -99,47 +124,41 @@ export async function shareOrCopyRecipeLink({ recipeId, title, visibility, share
 }
 
 /**
- * Wires a 3-way visibility selector + debounced public duplicate warning banner.
+ * Wires a "Request Public Publication" checkbox card + debounced public duplicate warning banner.
  */
-export function setupVisibilityController({
-    boxId,
-    radioName,
+export function setupPublicRequestCheckbox({
+    checkboxId,
+    cardId,
     titleInputId,
     warningBoxId,
     excludeId = null,
-    initialVisibility = 'private'
+    initialChecked = false
 }) {
-    const box = document.getElementById(boxId);
+    const checkbox = document.getElementById(checkboxId);
+    const card = document.getElementById(cardId);
     const titleInput = document.getElementById(titleInputId);
     const warningBox = document.getElementById(warningBoxId);
-    if (!box) {
+
+    if (!checkbox) {
         return {
-            getVisibility: () => initialVisibility,
-            setVisibility: () => {}
+            isRequested: () => initialChecked,
+            setRequested: () => {}
         };
     }
 
-    const radios = Array.from(box.querySelectorAll(`input[name="${radioName}"]`));
     let debounceTimer = null;
 
-    function getVisibility() {
-        const checked = radios.find(r => r.checked);
-        return checked ? checked.value : initialVisibility;
+    function syncCardUI() {
+        if (card) {
+            card.classList.toggle('selected', checkbox.checked);
+        }
     }
 
-    function syncCardsUI() {
-        const current = getVisibility();
-        box.querySelectorAll('.visibility-option').forEach(label => {
-            label.classList.toggle('selected', label.dataset.vis === current);
-        });
-    }
-
-    async function checkDuplicatesIfPublic() {
+    async function checkDuplicatesIfRequested() {
         if (!warningBox || !titleInput) return;
-        const vis = getVisibility();
         const title = titleInput.value.trim();
 
-        if (vis !== 'public' || title.length < 2) {
+        if (!checkbox.checked || title.length < 2) {
             warningBox.style.display = 'none';
             warningBox.innerHTML = '';
             return;
@@ -151,7 +170,7 @@ export function setupVisibilityController({
             const res = await fetch(url);
             if (!res.ok) return;
             const data = await res.json();
-            if (!data.similar || data.similar.length === 0 || getVisibility() !== 'public') {
+            if (!data.similar || data.similar.length === 0 || !checkbox.checked) {
                 warningBox.style.display = 'none';
                 warningBox.innerHTML = '';
                 return;
@@ -167,7 +186,7 @@ export function setupVisibilityController({
             warningBox.innerHTML = `
                 <strong>שים לב:</strong> כבר קיימים במאגר הציבורי מתכונים עם שם דומה:
                 <ul>${itemsHtml}</ul>
-                <div>אם זו גרסה משפחתית או אישית, מומלץ לבחור ב<strong>"אישי"</strong> או לתת שם ייחודי (למשל: <em>"${escapeHtml(title)} של סבתא רחל"</em>).</div>
+                <div>אם זו גרסה משפחתית או אישית, מומלץ להשאיר את המתכון כ<strong>אישי</strong> או לתת שם ייחודי (למשל: <em>"${escapeHtml(title)} של סבתא רחל"</em>).</div>
             `;
             warningBox.style.display = 'block';
         } catch (err) {
@@ -177,30 +196,30 @@ export function setupVisibilityController({
 
     function scheduleDuplicateCheck() {
         clearTimeout(debounceTimer);
-        debounceTimer = setTimeout(checkDuplicatesIfPublic, 320);
+        debounceTimer = setTimeout(checkDuplicatesIfRequested, 320);
     }
 
-    function setVisibility(value) {
-        const target = radios.find(r => r.value === value) || radios[0];
-        if (target) target.checked = true;
-        syncCardsUI();
+    function setRequested(val) {
+        checkbox.checked = Boolean(val);
+        syncCardUI();
         scheduleDuplicateCheck();
     }
 
-    radios.forEach(radio => {
-        radio.addEventListener('change', () => {
-            syncCardsUI();
-            scheduleDuplicateCheck();
-        });
+    checkbox.addEventListener('change', () => {
+        syncCardUI();
+        scheduleDuplicateCheck();
     });
 
     if (titleInput) {
         titleInput.addEventListener('input', scheduleDuplicateCheck);
     }
 
-    setVisibility(initialVisibility);
+    setRequested(initialChecked);
 
-    return { getVisibility, setVisibility };
+    return {
+        isRequested: () => Boolean(checkbox.checked),
+        setRequested
+    };
 }
 
 export function createRecipeCard(recipe, currentUserId) {

@@ -6,8 +6,10 @@ import {
     appendInstructionRow,
     escapeHtml,
     getVisibilityBadgeHTML,
-    setupVisibilityController,
-    shareOrCopyRecipeLink
+    setupPublicRequestCheckbox,
+    shareOrCopyRecipeLink,
+    showToast,
+    toggleRecipePublicRequest
 } from './utils.js';
 
 export async function loadSingleRecipe() {
@@ -48,7 +50,7 @@ export async function loadSingleRecipe() {
         // Meta row: visibility, author, adaptations count
         const metaRow = document.getElementById('view-meta-row');
         if (metaRow) {
-            const chips = [getVisibilityBadgeHTML(recipe.visibility)];
+            const chips = [getVisibilityBadgeHTML(recipe.visibility, recipe.public_request_status)];
             if (recipe.owner_username) {
                 chips.push(`<span style="color:#555; font-size:0.9rem;">מאת <strong>${escapeHtml(recipe.owner_username)}</strong></span>`);
             }
@@ -59,6 +61,21 @@ export async function loadSingleRecipe() {
                 chips.push(`<span class="vis-badge vis-fork"><span class="material-symbols-outlined" style="font-size:14px;">auto_awesome</span>${countLabel}</span>`);
             }
             metaRow.innerHTML = chips.join('');
+        }
+
+        // Rejection feedback banner (visible to recipe owner / admin)
+        const reviewNoteBanner = document.getElementById('view-review-note-banner');
+        if (reviewNoteBanner) {
+            if (recipe.public_request_status === 'rejected') {
+                const notePart = recipe.public_review_note
+                    ? `<br><strong>הערת המנהל:</strong> ${escapeHtml(recipe.public_review_note)}`
+                    : '';
+                reviewNoteBanner.innerHTML = `<strong>בקשת הפרסום במאגר הציבורי נדחתה.</strong>${notePart}<br><small>המתכון שמור בבטחה בספרייה האישית שלך — ניתן לערוך אותו ולהגיש בקשה מחדש.</small>`;
+                reviewNoteBanner.style.display = 'block';
+            } else {
+                reviewNoteBanner.style.display = 'none';
+                reviewNoteBanner.innerHTML = '';
+            }
         }
 
         // Lineage banner if forked
@@ -194,6 +211,51 @@ export async function loadSingleRecipe() {
             actionButtons.appendChild(shareBtn);
         }
 
+        if (isOwner) {
+            if (recipe.visibility !== 'public') {
+                const isPending = recipe.public_request_status === 'pending';
+                const pubReqBtn = document.createElement('button');
+                pubReqBtn.style.cssText = isPending
+                    ? 'background: #f39c12; border-color: #d68910; color: white; width: auto;'
+                    : 'background: #2e7d32; border-color: #2e7d32; color: white; width: auto;';
+                pubReqBtn.innerText = isPending ? '⏳ בטל בקשת פרסום' : '🌍 בקש פרסום לקהילה';
+                pubReqBtn.onclick = async () => {
+                    pubReqBtn.disabled = true;
+                    const updated = await toggleRecipePublicRequest({
+                        recipeId: recipe.id,
+                        currentStatus: recipe.public_request_status,
+                        token
+                    });
+                    if (updated) {
+                        loadSingleRecipe();
+                    } else {
+                        pubReqBtn.disabled = false;
+                    }
+                };
+                actionButtons.appendChild(pubReqBtn);
+            } else {
+                const makePrivBtn = document.createElement('button');
+                makePrivBtn.style.cssText = 'background: #607d8b; border-color: #607d8b; color: white; width: auto;';
+                makePrivBtn.innerText = '🔒 העבר לאישי';
+                makePrivBtn.onclick = async () => {
+                    if (!confirm('להסיר את המתכון מהמאגר הציבורי ולהשאירו בספרייה האישית שלך בלבד?')) return;
+                    const res = await fetch(`${API_BASE}/recipes/${recipe.id}/visibility`, {
+                        method: 'PATCH',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'Authorization': `Bearer ${token}`
+                        },
+                        body: JSON.stringify({ visibility: 'private' })
+                    });
+                    if (res.ok) {
+                        showToast('המתכון הועבר למצב אישי 🔒');
+                        loadSingleRecipe();
+                    }
+                };
+                actionButtons.appendChild(makePrivBtn);
+            }
+        }
+
         if (isOwner || isAdmin) {
             const editBtn = document.createElement('button');
             editBtn.innerText = 'ערוך מתכון';
@@ -226,13 +288,16 @@ export async function loadEditRecipePage() {
     const ingContainer = document.getElementById('edit-ingredients-container');
     const instContainer = document.getElementById('edit-instructions-container');
 
-    const visibilityCtrl = setupVisibilityController({
-        boxId: 'edit-visibility-box',
-        radioName: 'edit-recipe-visibility',
+    const isAdmin = localStorage.getItem('is_admin') === 'true';
+    let loadedVisibility = 'private';
+
+    const publicReqCtrl = setupPublicRequestCheckbox({
+        checkboxId: 'edit-request-public-checkbox',
+        cardId: 'edit-public-request-card',
         titleInputId: 'edit-recipe-title',
         warningBoxId: 'edit-similar-recipes-warning',
         excludeId: recipeId,
-        initialVisibility: 'private'
+        initialChecked: false
     });
 
     try {
@@ -244,6 +309,7 @@ export async function loadEditRecipePage() {
             return;
         }
         const recipe = await response.json();
+        loadedVisibility = recipe.visibility || 'private';
 
         const categorySelect = document.getElementById('edit-recipe-category');
         RECIPE_CATEGORIES.forEach(cat => {
@@ -255,7 +321,30 @@ export async function loadEditRecipePage() {
 
         document.getElementById('edit-recipe-title').value = recipe.title;
         categorySelect.value = recipe.category;
-        visibilityCtrl.setVisibility(recipe.visibility || 'private');
+
+        const statusText = document.getElementById('edit-privacy-status-text');
+        const reqTitle = document.getElementById('edit-request-public-title');
+        const reqDesc = document.getElementById('edit-request-public-desc');
+
+        if (loadedVisibility === 'public') {
+            if (isAdmin) {
+                if (statusText) {
+                    statusText.innerHTML = `<strong>מתכון ציבורי בקהילה 🌍</strong><div class="visibility-option-desc">מנהל מערכת: המתכון יישאר ציבורי לאחר שמירת השינויים (הסר סימון למטה כדי להעבירו למצב אישי).</div>`;
+                }
+                if (reqTitle) reqTitle.innerHTML = `<span class="material-symbols-outlined" style="font-size:18px;">public</span>השאר במאגר הציבורי`;
+                if (reqDesc) reqDesc.textContent = 'הסרת הסימון תעביר את המתכון למצב אישי.';
+            } else {
+                if (statusText) {
+                    statusText.innerHTML = `<strong>מתכון ציבורי — עריכה דורשת אישור מחדש</strong><div class="visibility-option-desc">שמירת שינויים במתכון ציבורי תשלח את הגרסה המעודכנת לאישור מחדש של מנהל המערכת.</div>`;
+                }
+                if (reqTitle) reqTitle.innerHTML = `<span class="material-symbols-outlined" style="font-size:18px;">public</span>שלח גרסה מעודכנת לאישור פרסום מחדש`;
+                if (reqDesc) reqDesc.textContent = 'הסרת הסימון תשמור את המתכון כמתכון אישי בלבד בספרייה שלך ללא שליחה לפרסום.';
+            }
+            publicReqCtrl.setRequested(true);
+        } else {
+            publicReqCtrl.setRequested(recipe.public_request_status === 'pending');
+        }
+
         recipe.ingredients.forEach(ing => appendIngredientRow(ingContainer, ing.item, ing.amount));
         recipe.instructions.forEach(step => appendInstructionRow(instContainer, step));
     } catch (e) { console.error(e); }
@@ -275,7 +364,7 @@ export async function loadEditRecipePage() {
         const updateBtn = document.getElementById('update-recipe-btn');
         const title = document.getElementById('edit-recipe-title').value.trim();
         const category = document.getElementById('edit-recipe-category').value;
-        const visibility = visibilityCtrl.getVisibility();
+        const wantsPublic = publicReqCtrl.isRequested();
 
         if (title.length < 2) return alert('שם המתכון חייב להכיל לפחות 2 תווים.');
         if (!category) return alert('נא לבחור קטגוריה למתכון.');
@@ -306,7 +395,18 @@ export async function loadEditRecipePage() {
         const editImageInput = document.getElementById('edit-dish-image-upload');
 
         const sendUpdate = async (base64Image) => {
-            const payload = { title, category, visibility, ingredients, instructions };
+            let nextVisibility = loadedVisibility;
+            if (loadedVisibility === 'public') {
+                nextVisibility = (isAdmin && wantsPublic) ? 'public' : 'private';
+            }
+            const payload = {
+                title,
+                category,
+                visibility: nextVisibility,
+                request_public: wantsPublic,
+                ingredients,
+                instructions
+            };
 
             if (base64Image) {
                 payload.image_url = base64Image;
