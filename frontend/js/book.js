@@ -688,10 +688,10 @@ async function renderPage() {
             }
 
             let html = `
-                <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 18px; flex-wrap: wrap; gap: 10px;">
+                <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 24px; flex-wrap: wrap; gap: 12px;">
                     <div>
-                        <h1 style="font-family: var(--font-serif); font-size: 2.5rem; margin: 0;">${escapeHtml(fullRecipe.title)}</h1>
-                        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-top:6px;">
+                        <h1 style="font-family: var(--font-serif); font-size: 2.5rem; line-height: 1.25; margin: 0 0 16px 0;">${escapeHtml(fullRecipe.title)}</h1>
+                        <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap; line-height: 1.3;">
                             <span style="color: #666; font-size: 0.9rem;">עמוד ${currentPageIndex} מתוך ${currentRecipes.length}</span>
                             ${metaBadges}
                         </div>
@@ -727,16 +727,31 @@ async function renderPage() {
                     </div>
                 </div>
 
-                <div id="binder-inline-actions" style="margin-top: 36px; display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; align-items: center;">
-                    <button type="button" class="remove-btn" id="binder-toc-btn" style="width: auto;">חזור לתוכן העניינים</button>
+                <div id="binder-inline-actions" style="margin-top: 36px; display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; align-items: center;">
+                    <button type="button" class="recipe-action-pill pill-neutral" id="binder-toc-btn">
+                        <span class="material-symbols-outlined">list</span>
+                        <span>חזור לתוכן העניינים</span>
+                    </button>
                     ${isMine
-                        ? `<button type="button" class="remove-btn" id="binder-edit-btn" style="width: auto; background: #f1c40f; color: #1a1a1a; border-color: #d4ac0d;">ערוך מתכון</button>
-                           <button type="button" class="remove-btn" id="binder-share-btn" style="width: auto; background: #1f6feb; color: #fff; border-color: #1f6feb;">🔗 שתף עם המשפחה</button>
+                        ? `<button type="button" class="recipe-action-pill pill-amber" id="binder-edit-btn">
+                               <span class="material-symbols-outlined">edit</span>
+                               <span>ערוך מתכון</span>
+                           </button>
+                           <button type="button" class="recipe-action-pill pill-blue" id="binder-share-btn">
+                               <span class="material-symbols-outlined">link</span>
+                               <span>שתף עם המשפחה</span>
+                           </button>
                            ${fullRecipe.visibility !== 'public'
-                               ? `<button type="button" class="remove-btn" id="binder-public-req-btn" style="width: auto; background: ${fullRecipe.public_request_status === 'pending' ? '#f39c12' : '#2e7d32'}; color: #fff; border-color: ${fullRecipe.public_request_status === 'pending' ? '#d68910' : '#2e7d32'};">${fullRecipe.public_request_status === 'pending' ? '⏳ בטל בקשת פרסום' : '🌍 בקש פרסום לקהילה'}</button>`
+                               ? `<button type="button" class="recipe-action-pill ${fullRecipe.public_request_status === 'pending' ? 'pill-amber' : 'pill-green'}" id="binder-public-req-btn">
+                                      <span class="material-symbols-outlined">${fullRecipe.public_request_status === 'pending' ? 'hourglass_top' : 'public'}</span>
+                                      <span>${fullRecipe.public_request_status === 'pending' ? 'בטל בקשת פרסום' : 'בקש פרסום לקהילה'}</span>
+                                  </button>`
                                : ''
                            }`
-                        : `<button type="button" class="remove-btn" id="binder-fork-btn" style="width: auto; background: #6a1b9a; color: #fff; border-color: #6a1b9a;">✨ צור גרסה משלי</button>`
+                        : `<button type="button" class="recipe-action-pill pill-purple" id="binder-fork-btn">
+                               <span class="material-symbols-outlined">auto_awesome</span>
+                               <span>צור גרסה משלי</span>
+                           </button>`
                     }
                 </div>
             `;

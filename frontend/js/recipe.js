@@ -118,9 +118,8 @@ export async function loadSingleRecipe() {
 
         if (!token) {
             const loginToSaveBtn = document.createElement('button');
-            loginToSaveBtn.style.width = 'auto';
-            loginToSaveBtn.style.background = '#2c3e50';
-            loginToSaveBtn.innerText = 'התחבר כדי לשמור לספרייה שלך או ליצור גרסה אישית';
+            loginToSaveBtn.className = 'recipe-action-pill pill-neutral';
+            loginToSaveBtn.innerHTML = `<span class="material-symbols-outlined">login</span><span>התחבר כדי לשמור לספרייה שלך או ליצור גרסה אישית</span>`;
             loginToSaveBtn.onclick = () => {
                 const nextUrl = encodeURIComponent(window.location.pathname + window.location.search);
                 window.location.href = `/views/login.html?next=${nextUrl}`;
@@ -144,10 +143,10 @@ export async function loadSingleRecipe() {
             }
 
             const saveBtn = document.createElement('button');
-            saveBtn.style.width = 'auto';
-            saveBtn.style.background = isAlreadySaved ? '#95a5a6' : '#3498db';
-            saveBtn.style.borderColor = isAlreadySaved ? '#95a5a6' : '#3498db';
-            saveBtn.innerText = isAlreadySaved ? 'הסר מהספרייה שלי' : '🔖 שמור לספרייה שלי';
+            saveBtn.className = `recipe-action-pill ${isAlreadySaved ? 'pill-neutral' : 'pill-blue'}`;
+            saveBtn.innerHTML = isAlreadySaved
+                ? `<span class="material-symbols-outlined">bookmark_remove</span><span>הסר מהספרייה שלי</span>`
+                : `<span class="material-symbols-outlined">bookmark_add</span><span>שמור לספרייה שלי</span>`;
             saveBtn.onclick = async () => {
                 const method = isAlreadySaved ? 'DELETE' : 'POST';
                 const saveUrl = method === 'POST'
@@ -163,12 +162,13 @@ export async function loadSingleRecipe() {
         }
 
         // "Make My Version" (Fork) button — highlighted for community/shared recipes, also available to owners for variations
+        const forkLabel = isOwner ? 'צור וריאציה חדשה' : 'צור גרסה משלי';
         const forkBtn = document.createElement('button');
-        forkBtn.style.cssText = 'background: #6a1b9a; border-color: #6a1b9a; color: white; width: auto;';
-        forkBtn.innerText = isOwner ? '✨ צור וריאציה חדשה' : '✨ צור גרסה משלי';
+        forkBtn.className = 'recipe-action-pill pill-purple';
+        forkBtn.innerHTML = `<span class="material-symbols-outlined">auto_awesome</span><span>${forkLabel}</span>`;
         forkBtn.onclick = async () => {
             forkBtn.disabled = true;
-            forkBtn.innerText = 'יוצר גרסה בספרייה שלך...';
+            forkBtn.innerHTML = `<span class="material-symbols-outlined">hourglass_top</span><span>יוצר גרסה בספרייה שלך...</span>`;
             try {
                 const res = await fetch(`${API_BASE}/recipes/${recipeId}/fork${shareQuery}`, {
                     method: 'POST',
@@ -180,20 +180,20 @@ export async function loadSingleRecipe() {
                 } else {
                     alert('שגיאה ביצירת גרסה אישית.');
                     forkBtn.disabled = false;
-                    forkBtn.innerText = isOwner ? '✨ צור וריאציה חדשה' : '✨ צור גרסה משלי';
+                    forkBtn.innerHTML = `<span class="material-symbols-outlined">auto_awesome</span><span>${forkLabel}</span>`;
                 }
             } catch {
                 alert('שגיאת תקשורת.');
                 forkBtn.disabled = false;
-                forkBtn.innerText = isOwner ? '✨ צור וריאציה חדשה' : '✨ צור גרסה משלי';
+                forkBtn.innerHTML = `<span class="material-symbols-outlined">auto_awesome</span><span>${forkLabel}</span>`;
             }
         };
         actionButtons.appendChild(forkBtn);
 
         if (isOwner || recipe.visibility !== 'private') {
             const shareBtn = document.createElement('button');
-            shareBtn.style.cssText = 'background: #1f6feb; border-color: #1f6feb; color: white; width: auto;';
-            shareBtn.innerText = '🔗 שתף עם המשפחה';
+            shareBtn.className = 'recipe-action-pill pill-blue';
+            shareBtn.innerHTML = `<span class="material-symbols-outlined">link</span><span>שתף עם המשפחה</span>`;
             shareBtn.onclick = async () => {
                 const result = await shareOrCopyRecipeLink({
                     recipeId: recipe.id,
@@ -215,10 +215,10 @@ export async function loadSingleRecipe() {
             if (recipe.visibility !== 'public') {
                 const isPending = recipe.public_request_status === 'pending';
                 const pubReqBtn = document.createElement('button');
-                pubReqBtn.style.cssText = isPending
-                    ? 'background: #f39c12; border-color: #d68910; color: white; width: auto;'
-                    : 'background: #2e7d32; border-color: #2e7d32; color: white; width: auto;';
-                pubReqBtn.innerText = isPending ? '⏳ בטל בקשת פרסום' : '🌍 בקש פרסום לקהילה';
+                pubReqBtn.className = `recipe-action-pill ${isPending ? 'pill-amber' : 'pill-green'}`;
+                pubReqBtn.innerHTML = isPending
+                    ? `<span class="material-symbols-outlined">hourglass_top</span><span>בטל בקשת פרסום</span>`
+                    : `<span class="material-symbols-outlined">public</span><span>בקש פרסום לקהילה</span>`;
                 pubReqBtn.onclick = async () => {
                     pubReqBtn.disabled = true;
                     const updated = await toggleRecipePublicRequest({
@@ -235,8 +235,8 @@ export async function loadSingleRecipe() {
                 actionButtons.appendChild(pubReqBtn);
             } else {
                 const makePrivBtn = document.createElement('button');
-                makePrivBtn.style.cssText = 'background: #607d8b; border-color: #607d8b; color: white; width: auto;';
-                makePrivBtn.innerText = '🔒 העבר לאישי';
+                makePrivBtn.className = 'recipe-action-pill pill-neutral';
+                makePrivBtn.innerHTML = `<span class="material-symbols-outlined">lock</span><span>העבר לאישי</span>`;
                 makePrivBtn.onclick = async () => {
                     if (!confirm('להסיר את המתכון מהמאגר הציבורי ולהשאירו בספרייה האישית שלך בלבד?')) return;
                     const res = await fetch(`${API_BASE}/recipes/${recipe.id}/visibility`, {
@@ -258,14 +258,14 @@ export async function loadSingleRecipe() {
 
         if (isOwner || isAdmin) {
             const editBtn = document.createElement('button');
-            editBtn.innerText = 'ערוך מתכון';
-            editBtn.style.cssText = 'background: #f1c40f; border-color: #d4ac0d; color: black; width: auto;';
+            editBtn.className = 'recipe-action-pill pill-amber';
+            editBtn.innerHTML = `<span class="material-symbols-outlined">edit</span><span>ערוך מתכון</span>`;
             editBtn.onclick = () => window.location.href = `/views/edit-recipe.html?id=${recipeId}`;
             actionButtons.appendChild(editBtn);
 
             const delBtn = document.createElement('button');
-            delBtn.innerText = 'מחק מתכון';
-            delBtn.style.cssText = 'background: #e74c3c; border-color: #e74c3c; width: auto;';
+            delBtn.className = 'recipe-action-pill pill-danger';
+            delBtn.innerHTML = `<span class="material-symbols-outlined">delete</span><span>מחק מתכון</span>`;
             delBtn.onclick = async () => {
                 if (confirm('מחק לצמיתות?')) {
                     const res = await fetch(`${API_BASE}/recipes/${recipeId}`, {
