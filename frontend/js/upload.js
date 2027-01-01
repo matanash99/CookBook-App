@@ -4,6 +4,7 @@ import { mountRecipeScanner } from './scanner.js';
 import {
     appendIngredientRow,
     appendInstructionRow,
+    compressDishImage,
     setButtonLoading,
     setupPublicRequestCheckbox,
     showErrorToast
@@ -36,6 +37,20 @@ export function setupUpload() {
         warningBoxId: 'similar-recipes-warning',
         initialChecked: false
     });
+
+    function setUploadStep(stepNum) {
+        const stepper = document.getElementById('upload-stepper');
+        if (!stepper) return;
+        stepper.querySelectorAll('.upload-step').forEach(el => {
+            const num = parseInt(el.dataset.step, 10);
+            el.classList.toggle('done', num < stepNum);
+            el.classList.toggle('active', num === stepNum);
+            const numBadge = el.querySelector('.upload-step-num');
+            if (numBadge) {
+                numBadge.textContent = num < stepNum ? '✓' : String(num);
+            }
+        });
+    }
 
     function applyDraftMetadata(data, { overwrite = false } = {}) {
         const titleInput = document.getElementById('recipe-title');
@@ -79,6 +94,7 @@ export function setupUpload() {
             populateReviewSection(data);
             uploadSection.style.display = 'none';
             reviewSection.style.display = 'block';
+            setUploadStep(2);
         }
     });
 
@@ -107,6 +123,7 @@ export function setupUpload() {
             appendInstructionRow(instructionsContainer, '');
 
             reviewSection.style.display = 'block';
+            setUploadStep(2);
         });
     }
 
@@ -174,6 +191,7 @@ export function setupUpload() {
                     });
 
                     if (response.ok) {
+                        setUploadStep(3);
                         const newRecipe = await response.json();
                         const reqSuffix = newRecipe.public_request_status === 'pending' ? '&requested=1' : '';
                         window.location.href = `/views/my-recipes.html?recipe=${encodeURIComponent(newRecipe.recipe_id)}&saved=1${reqSuffix}`;
@@ -189,14 +207,16 @@ export function setupUpload() {
             };
 
             if (dishImageInput && dishImageInput.files.length > 0) {
-                const file = dishImageInput.files[0];
-                const reader = new FileReader();
-                reader.readAsDataURL(file);
-                reader.onload = function(event) {
-                    sendToServer(event.target.result);
-                };
+                try {
+                    setButtonLoading(saveBtn, true, 'מכווץ תמונה...');
+                    const compressedDataUrl = await compressDishImage(dishImageInput.files[0]);
+                    await sendToServer(compressedDataUrl);
+                } catch {
+                    showErrorToast('שגיאה בעיבוד תמונת המנה.');
+                    setButtonLoading(saveBtn, false);
+                }
             } else {
-                sendToServer(null);
+                await sendToServer(null);
             }
         });
     }

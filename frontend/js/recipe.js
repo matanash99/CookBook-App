@@ -4,6 +4,7 @@ import { mountRecipeScanner } from './scanner.js';
 import {
     appendIngredientRow,
     appendInstructionRow,
+    compressDishImage,
     escapeHtml,
     flashToast,
     getVisibilityBadgeHTML,
@@ -501,14 +502,16 @@ export async function loadEditRecipePage() {
         };
 
         if (editImageInput && editImageInput.files.length > 0) {
-            const file = editImageInput.files[0];
-            const reader = new FileReader();
-            reader.readAsDataURL(file);
-            reader.onload = function(event) {
-                sendUpdate(event.target.result);
-            };
+            try {
+                setButtonLoading(updateBtn, true, 'מכווץ תמונה...');
+                const compressedDataUrl = await compressDishImage(editImageInput.files[0]);
+                await sendUpdate(compressedDataUrl);
+            } catch {
+                showErrorToast('שגיאה בעיבוד תמונת המנה.');
+                setButtonLoading(updateBtn, false);
+            }
         } else {
-            sendUpdate(null);
+            await sendUpdate(null);
         }
     };
 }

@@ -36,6 +36,23 @@
     </nav>
 
     <main>
+        <div class="upload-stepper" id="upload-stepper" aria-label="שלבי העלאת מתכון">
+            <div class="upload-step active" data-step="1">
+                <span class="upload-step-num">1</span>
+                <span>סריקה / בחירה</span>
+            </div>
+            <div class="upload-step-line" aria-hidden="true"></div>
+            <div class="upload-step" data-step="2">
+                <span class="upload-step-num">2</span>
+                <span>בדיקה ועריכה</span>
+            </div>
+            <div class="upload-step-line" aria-hidden="true"></div>
+            <div class="upload-step" data-step="3">
+                <span class="upload-step-num">3</span>
+                <span>נשמר בספרייה</span>
+            </div>
+        </div>
+
         <section id="upload-section" style="background: white; padding: 30px; border-radius: 12px; box-shadow: 0 4px 6px rgba(0,0,0,0.1);">
             <h1 style="color: var(--primary-color);">סריקת מתכון חדש</h1>
             <p>העלה תמונה של מתכון (בכתב יד או מודפס) והבינה המלאכותית שלנו תמיר אותו לטקסט דיגיטלי.</p>
@@ -60,7 +77,10 @@
             </div>
             <p>וודא שהשם, הקטגוריה ושאר הפרטים נסרקו כראוי, תקן במידת הצורך ושמור את המתכון.</p>
             
-            <input type="text" id="recipe-title" aria-label="שם המתכון" placeholder="שם המתכון (למשל: עוגת שוקולד של סבתא)" required>
+            <label class="form-field-label" for="recipe-title">שם המתכון *</label>
+            <input type="text" id="recipe-title" aria-label="שם המתכון" placeholder="למשל: עוגת שוקולד של סבתא" required>
+
+            <label class="form-field-label" for="recipe-category">קטגוריה *</label>
             <select id="recipe-category" aria-label="קטגוריית המתכון" required>
                 <option value="" disabled selected>בחר קטגוריה...</option>
             </select>

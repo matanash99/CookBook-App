@@ -148,7 +148,7 @@ h1, h2, h3, h4, h5, h6, .serif-text {
 @media (max-width: 768px) {
     body {
         background-attachment: scroll !important; /* Prevents mobile Safari fixed viewport positioning bugs */
-        padding-bottom: calc(75px + var(--keyboard-offset, 0px));
+        padding-bottom: calc(96px + var(--keyboard-offset, 0px));
     }
 
     .desktop-links { display: none !important; }
@@ -157,15 +157,21 @@ h1, h2, h3, h4, h5, h6, .serif-text {
     .mobile-bottom-nav {
         display: flex !important;
         position: fixed !important;
-        bottom: 0 !important;
-        left: 0 !important;
-        right: 0 !important;
-        width: 100% !important;
-        background-color: rgba(255, 255, 255, 0.98) !important;
-        border-top: 1px solid rgba(0, 0, 0, 0.1);
+        bottom: max(12px, env(safe-area-inset-bottom)) !important;
+        left: 14px !important;
+        right: 14px !important;
+        width: auto !important;
+        max-width: 440px !important;
+        margin: 0 auto !important;
+        background-color: rgba(255, 255, 255, 0.94) !important;
+        backdrop-filter: blur(12px);
+        -webkit-backdrop-filter: blur(12px);
+        border: 1px solid rgba(0, 0, 0, 0.08);
+        border-radius: 999px !important;
+        box-shadow: 0 8px 26px rgba(0, 0, 0, 0.14);
         justify-content: space-around;
-        padding: 12px 0 !important;
-        padding-bottom: max(12px, env(safe-area-inset-bottom)) !important;
+        align-items: center;
+        padding: 7px 10px !important;
         box-sizing: border-box !important;
         z-index: 99999 !important;
         will-change: transform;
@@ -174,7 +180,28 @@ h1, h2, h3, h4, h5, h6, .serif-text {
     }
 
     .mobile-bottom-nav.keyboard-open {
-        padding-bottom: 10px !important;
+        bottom: 8px !important;
+        padding: 6px 10px !important;
+    }
+
+    .mobile-bottom-nav .nav-item {
+        padding: 5px 14px;
+        border-radius: 999px;
+        transition: background-color 0.2s ease, opacity 0.2s ease, color 0.2s ease;
+    }
+
+    .mobile-bottom-nav .nav-item.active {
+        background-color: rgba(196, 30, 58, 0.1);
+    }
+
+    .mobile-bottom-nav .nav-item.active .icon {
+        animation: navIconPop 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    @keyframes navIconPop {
+        0% { transform: scale(0.85); }
+        60% { transform: scale(1.16); }
+        100% { transform: scale(1); }
     }
 
     main { padding: 10px 15px; margin-top: 10px; }
@@ -1848,6 +1875,105 @@ summary:focus-visible,
     font-weight: 600;
 }
 
+/* Labels Above Inputs & 3-Step Upload Progress Bar */
+.form-field-label {
+    display: block;
+    font-family: 'Heebo', sans-serif;
+    letter-spacing: 0.2px;
+    -webkit-text-stroke: 0;
+    font-size: 0.88rem;
+    font-weight: 700;
+    color: #333;
+    margin: 12px 0 4px 0;
+}
+
+.form-field-label + input,
+.form-field-label + select,
+.form-field-label + .password-input-wrap input {
+    margin-top: 2px;
+}
+
+.upload-stepper {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 18px;
+    padding: 10px 14px;
+    background: #ffffff;
+    border: 1px solid rgba(0, 0, 0, 0.08);
+    border-radius: 999px;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
+    font-family: 'Heebo', sans-serif;
+    letter-spacing: 0.2px;
+    -webkit-text-stroke: 0;
+}
+
+.upload-step {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: #777;
+    white-space: nowrap;
+}
+
+.upload-step-num {
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    background: #eceff1;
+    color: #546e7a;
+    font-size: 0.78rem;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
+
+.upload-step.active {
+    color: var(--color-dark);
+}
+
+.upload-step.active .upload-step-num {
+    background: var(--color-dark);
+    color: #ffffff;
+}
+
+.upload-step.done {
+    color: #2e7d32;
+}
+
+.upload-step.done .upload-step-num {
+    background: #2e7d32;
+    color: #ffffff;
+}
+
+.upload-step-line {
+    flex: 1;
+    height: 2px;
+    background: #e0e0e0;
+    border-radius: 2px;
+    min-width: 12px;
+}
+
+@media (max-width: 520px) {
+    .upload-stepper {
+        padding: 8px 10px;
+    }
+    .upload-step {
+        font-size: 0.76rem;
+        gap: 4px;
+    }
+    .upload-step-num {
+        width: 20px;
+        height: 20px;
+        font-size: 0.72rem;
+    }
+}
+
 /* Smooth Delete Row / Card Collapse */
 .collapsing-out {
     opacity: 0 !important;
@@ -1877,8 +2003,8 @@ summary:focus-visible,
 
 @media (max-width: 768px) {
     .a11y-widget-root {
-        left: 12px;
-        bottom: calc(82px + var(--keyboard-offset, 0px));
+        left: 14px;
+        bottom: calc(92px + var(--keyboard-offset, 0px));
     }
 }
 

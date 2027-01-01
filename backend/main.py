@@ -1,5 +1,7 @@
+import base64
 from collections import defaultdict, deque
 from datetime import datetime
+import html as html_lib
 import logging
 from fastapi import FastAPI, Depends, UploadFile, File, HTTPException, status, Request, Query
 from fastapi.middleware.cors import CORSMiddleware
@@ -16,6 +18,7 @@ import os
 import re
 import secrets
 import time
+import uuid
 from typing import List, Optional
 
 from database import (
@@ -29,10 +32,18 @@ from database import (
     VALID_VISIBILITIES,
     run_migrations,
 )
+from logging_config import configure_logging
 from ocr_service import process_recipe_image
 import auth
 
+configure_logging()
 logger = logging.getLogger("cookbook.api")
+
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+FRONTEND_DIR = os.path.join(BASE_DIR, "..", "frontend")
+UPLOADS_DIR = os.path.join(BASE_DIR, "uploads")
+DISH_UPLOADS_DIR = os.path.join(UPLOADS_DIR, "dishes")
+os.makedirs(DISH_UPLOADS_DIR, exist_ok=True)
 
 Base.metadata.create_all(bind=engine)
 run_migrations(engine)
@@ -408,6 +419,21 @@ ALLOWED_DATA_IMAGE_PREFIXES = (
 )
 
 
+DATA_IMAGE_URI_RE = re.compile(
+    r"^data:image/(jpeg|jpg|png|webp|gif|heic|heif);base64,(.+)$",
+    re.IGNORECASE | re.DOTALL,
+)
+IMAGE_EXT_MAP = {
+    "jpeg": ".jpg",
+    "jpg": ".jpg",
+    "png": ".png",
+    "webp": ".webp",
+    "gif": ".gif",
+    "heic": ".heic",
+    "heif": ".heif",
+}
+
+
 def validate_image_url(raw_image_url: Optional[str]) -> Optional[str]:
     if raw_image_url is None:
         return None
@@ -422,9 +448,53 @@ def validate_image_url(raw_image_url: Optional[str]) -> Optional[str]:
     lower = cleaned.lower()
     if lower.startswith(ALLOWED_DATA_IMAGE_PREFIXES):
         return cleaned
-    if lower.startswith(("https://", "http://", "/assets/", "../assets/")):
+    if lower.startswith(("https://", "http://", "/assets/", "../assets/", "/uploads/")):
         return cleaned
     raise HTTPException(status_code=400, detail="פורמט תמונת המנה אינו נתמך")
+
+
+def persist_dish_image_if_data_uri(validated_image_url: Optional[str]) -> Optional[str]:
+    """Saves base64 dish photos into backend/uploads/dishes/ and returns a lightweight /uploads/... path."""
+    if not validated_image_url:
+        return None
+    match = DATA_IMAGE_URI_RE.match(validated_image_url)
+    if not match:
+        return validated_image_url
+
+    subtype = match.group(1).lower()
+    b64_payload = match.group(2)
+    try:
+        img_bytes = base64.b64decode(b64_payload, validate=True)
+    except Exception:
+        raise HTTPException(status_code=400, detail="קובץ התמונה פגום ולא ניתן לשמור אותו")
+
+    if len(img_bytes) == 0:
+        raise HTTPException(status_code=400, detail="קובץ התמונה ריק")
+
+    os.makedirs(DISH_UPLOADS_DIR, exist_ok=True)
+    filename = f"{uuid.uuid4().hex}{IMAGE_EXT_MAP.get(subtype, '.jpg')}"
+    file_path = os.path.join(DISH_UPLOADS_DIR, filename)
+    with open(file_path, "wb") as out_f:
+        out_f.write(img_bytes)
+
+    return f"/uploads/dishes/{filename}"
+
+
+def cleanup_unreferenced_dish_file(image_url: Optional[str], db: Session, exclude_recipe_id: Optional[int] = None):
+    if not image_url or not image_url.startswith("/uploads/dishes/"):
+        return
+    q = db.query(Recipe.id).filter(Recipe.image_url == image_url)
+    if exclude_recipe_id is not None:
+        q = q.filter(Recipe.id != exclude_recipe_id)
+    if q.first() is not None:
+        return
+    safe_name = os.path.basename(image_url)
+    target_path = os.path.join(DISH_UPLOADS_DIR, safe_name)
+    if os.path.isfile(target_path):
+        try:
+            os.remove(target_path)
+        except OSError:
+            pass
 
 
 def validate_and_clean_recipe_payload(recipe: RecipeCreate) -> tuple[str, str, list[tuple[str, str]], list[str]]:
@@ -805,7 +875,7 @@ def create_recipe(
     current_user: User = Depends(get_current_user),
 ):
     title, category, cleaned_ingredients, cleaned_instructions = validate_and_clean_recipe_payload(recipe)
-    validated_image_url = validate_image_url(recipe.image_url)
+    validated_image_url = persist_dish_image_if_data_uri(validate_image_url(recipe.image_url))
 
     requested_vis = (recipe.visibility or "private").strip().lower()
     if requested_vis == "public":
@@ -1062,7 +1132,10 @@ def edit_recipe(
                 recipe.public_requested_at = None
 
     if recipe_update.image_url is not None:
-        recipe.image_url = validate_image_url(recipe_update.image_url)
+        old_image = recipe.image_url
+        recipe.image_url = persist_dish_image_if_data_uri(validate_image_url(recipe_update.image_url))
+        if old_image and old_image != recipe.image_url:
+            cleanup_unreferenced_dish_file(old_image, db, exclude_recipe_id=recipe_id)
 
     db.query(Ingredient).filter(Ingredient.recipe_id == recipe_id).delete()
     db.query(Instruction).filter(Instruction.recipe_id == recipe_id).delete()
@@ -1238,11 +1311,13 @@ def delete_recipe(
     if recipe.owner_id != current_user.id and not current_user.is_admin:
         raise HTTPException(status_code=403, detail="Not authorized to delete this recipe")
 
+    old_image = recipe.image_url
     db.query(Recipe).filter(Recipe.parent_recipe_id == recipe_id).update(
         {"parent_recipe_id": None}, synchronize_session=False
     )
     db.delete(recipe)
     db.commit()
+    cleanup_unreferenced_dish_file(old_image, db)
     return {"message": "Recipe deleted successfully"}
 
 
@@ -1390,7 +1465,7 @@ def increment_recipe_view(
 class CacheControlMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
         response = await call_next(request)
-        if request.url.path.startswith("/assets/"):
+        if request.url.path.startswith(("/assets/", "/uploads/")):
             response.headers["Cache-Control"] = "public, max-age=2592000, immutable"
         return response
 
@@ -1644,11 +1719,73 @@ def delete_user(user_id: int, db: Session = Depends(get_db), admin_user: User = 
     return {"message": "User and their recipes deleted successfully"}
 
 
-# --- SERVE FRONTEND & ERROR HANDLERS ---
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-FRONTEND_DIR = os.path.join(BASE_DIR, "..", "frontend")
+# --- SERVE FRONTEND, DYNAMIC OG PREVIEWS & ERROR HANDLERS ---
 NOT_FOUND_PAGE = os.path.join(FRONTEND_DIR, "views", "404.html")
+VIEW_RECIPE_PAGE = os.path.join(FRONTEND_DIR, "views", "view-recipe.html")
 STATIC_ASSET_EXTS = (".js", ".css", ".png", ".jpg", ".jpeg", ".svg", ".webp", ".woff", ".woff2", ".otf", ".eot", ".ico", ".json")
+
+
+@app.get("/views/view-recipe.html")
+def serve_view_recipe_with_og_tags(
+    request: Request,
+    id: Optional[int] = None,
+    share: Optional[str] = None,
+    db: Session = Depends(get_db),
+):
+    with open(VIEW_RECIPE_PAGE, "r", encoding="utf-8") as f:
+        html_content = f.read()
+
+    base_url = str(request.base_url).rstrip("/")
+    og_title = "ספר המתכונים"
+    og_desc = "שמור מתכונים משפחתיים, סרוק מחברות ושתף עם האהובים עליך"
+    og_image = f"{base_url}/assets/icon_512.png"
+
+    if id is not None:
+        recipe = db.query(Recipe).filter(Recipe.id == id).first()
+        if recipe:
+            is_public_or_valid_share = (
+                recipe.visibility == "public"
+                or (
+                    recipe.visibility == "unlisted"
+                    and share
+                    and recipe.share_token
+                    and secrets.compare_digest(share, recipe.share_token)
+                )
+            )
+            if is_public_or_valid_share:
+                og_title = f"{recipe.title} — ספר המתכונים"
+                author = f" · מאת {recipe.owner.public_name}" if recipe.owner else ""
+                og_desc = f"קטגוריה: {recipe.category}{author}"
+                if recipe.image_url:
+                    if recipe.image_url.startswith(("http://", "https://")):
+                        og_image = recipe.image_url
+                    elif recipe.image_url.startswith(("/uploads/", "/assets/")):
+                        og_image = f"{base_url}{recipe.image_url}"
+
+    safe_title = html_lib.escape(og_title, quote=True)
+    safe_desc = html_lib.escape(og_desc, quote=True)
+    safe_img = html_lib.escape(og_image, quote=True)
+    safe_url = html_lib.escape(str(request.url), quote=True)
+
+    og_block = (
+        f'<meta property="og:type" content="article">\n'
+        f'    <meta property="og:title" content="{safe_title}">\n'
+        f'    <meta property="og:description" content="{safe_desc}">\n'
+        f'    <meta property="og:image" content="{safe_img}">\n'
+        f'    <meta property="og:url" content="{safe_url}">\n'
+        f'    <meta name="twitter:card" content="summary_large_image">\n'
+        f'    <meta name="twitter:title" content="{safe_title}">\n'
+        f'    <meta name="twitter:description" content="{safe_desc}">\n'
+        f'    <meta name="twitter:image" content="{safe_img}">'
+    )
+
+    html_content = re.sub(r"<title>.*?</title>", f"<title>{safe_title}</title>", html_content, count=1)
+    if "<!-- OG_META_PLACEHOLDER -->" in html_content:
+        html_content = html_content.replace("<!-- OG_META_PLACEHOLDER -->", og_block, 1)
+    else:
+        html_content = html_content.replace("</head>", f"    {og_block}\n</head>", 1)
+
+    return HTMLResponse(content=html_content, headers={"Cache-Control": "no-cache"})
 
 
 @app.exception_handler(StarletteHTTPException)
@@ -1697,6 +1834,7 @@ def root_redirect():
     return RedirectResponse(url="/views/index.html")
 
 
+app.mount("/uploads", StaticFiles(directory=UPLOADS_DIR), name="uploads")
 app.mount("/", StaticFiles(directory=FRONTEND_DIR, html=True), name="frontend")
 app.mount("/views", StaticFiles(directory=os.path.join(FRONTEND_DIR, "views"), html=True), name="views")
 app.mount("/assets", StaticFiles(directory=os.path.join(FRONTEND_DIR, "assets")), name="assets")

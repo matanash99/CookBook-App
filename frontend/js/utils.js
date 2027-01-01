@@ -103,6 +103,79 @@ export function showErrorToast(message, duration = 3800) {
     showToast(message, { type: 'error', duration });
 }
 
+export function showUndoToast(message, { undoText = 'בטל', duration = 5000, onUndo } = {}) {
+    clearActiveToastState(false);
+    const toast = getOrCreateToastElement();
+
+    toast.className = 'toast-notice toast-confirm';
+    toast.setAttribute('role', 'status');
+    toast.setAttribute('aria-live', 'polite');
+    toast.removeAttribute('aria-label');
+
+    toast.innerHTML = `
+        <span class="toast-confirm-msg">${escapeHtml(message)}</span>
+        <span class="toast-confirm-actions">
+            <button type="button" class="toast-confirm-btn is-primary" data-toast-action="undo">${escapeHtml(undoText)}</button>
+        </span>
+    `;
+    toast.classList.add('visible');
+
+    let done = false;
+    toast.querySelector('[data-toast-action="undo"]')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (done) return;
+        done = true;
+        clearActiveToastState(false);
+        toast.classList.remove('visible');
+        if (typeof onUndo === 'function') {
+            onUndo();
+        }
+    });
+
+    activeToastState.timer = setTimeout(() => {
+        if (done) return;
+        done = true;
+        activeToastState.timer = null;
+        toast.classList.remove('visible');
+    }, duration);
+}
+
+/**
+ * Compresses a dish photo client-side (WebP when supported, else JPEG) before upload.
+ */
+export function compressDishImage(file, { maxWidth = 1200, quality = 0.78 } = {}) {
+    return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onerror = () => reject(new Error('שגיאה בקריאת התמונה'));
+        reader.onload = (event) => {
+            const rawDataUrl = event.target.result;
+            const img = new Image();
+            img.onerror = () => resolve(rawDataUrl);
+            img.onload = () => {
+                try {
+                    const scale = img.width > maxWidth ? (maxWidth / img.width) : 1;
+                    const canvas = document.createElement('canvas');
+                    canvas.width = Math.max(1, Math.round(img.width * scale));
+                    canvas.height = Math.max(1, Math.round(img.height * scale));
+                    const ctx = canvas.getContext('2d');
+                    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+
+                    const webpUrl = canvas.toDataURL('image/webp', quality);
+                    if (webpUrl && webpUrl.startsWith('data:image/webp')) {
+                        resolve(webpUrl);
+                    } else {
+                        resolve(canvas.toDataURL('image/jpeg', quality));
+                    }
+                } catch {
+                    resolve(rawDataUrl);
+                }
+            };
+            img.src = rawDataUrl;
+        };
+        reader.readAsDataURL(file);
+    });
+}
+
 export function showConfirmToast(message, {
     confirmText = 'אישור',
     cancelText = 'ביטול',
@@ -551,7 +624,24 @@ export function appendIngredientRow(container, item = '', amount = '') {
     removeBtn.className = 'remove-btn';
     removeBtn.textContent = 'X';
     removeBtn.setAttribute('aria-label', 'הסר שורת מצרך');
-    removeBtn.onclick = () => collapseAndRemove(row);
+    removeBtn.onclick = () => {
+        const savedItem = itemInput.value;
+        const savedAmount = amountInput.value;
+        const siblingIndex = Array.from(container.children).indexOf(row);
+        collapseAndRemove(row);
+        if (savedItem.trim() || savedAmount.trim()) {
+            showUndoToast('שורת המצרך הוסרה', {
+                onUndo: () => {
+                    appendIngredientRow(container, savedItem, savedAmount);
+                    const restoredRow = container.lastElementChild;
+                    const refNode = container.children[siblingIndex];
+                    if (restoredRow && refNode && restoredRow !== refNode) {
+                        container.insertBefore(restoredRow, refNode);
+                    }
+                }
+            });
+        }
+    };
 
     row.append(itemInput, amountInput, removeBtn);
     container.appendChild(row);
@@ -573,7 +663,23 @@ export function appendInstructionRow(container, text = '') {
     removeBtn.className = 'remove-btn';
     removeBtn.textContent = 'מחק שלב';
     removeBtn.setAttribute('aria-label', 'מחק שלב הכנה');
-    removeBtn.onclick = () => collapseAndRemove(row);
+    removeBtn.onclick = () => {
+        const savedText = textarea.value;
+        const siblingIndex = Array.from(container.children).indexOf(row);
+        collapseAndRemove(row);
+        if (savedText.trim()) {
+            showUndoToast('שלב ההכנה הוסר', {
+                onUndo: () => {
+                    appendInstructionRow(container, savedText);
+                    const restoredRow = container.lastElementChild;
+                    const refNode = container.children[siblingIndex];
+                    if (restoredRow && refNode && restoredRow !== refNode) {
+                        container.insertBefore(restoredRow, refNode);
+                    }
+                }
+            });
+        }
+    };
 
     row.append(textarea, removeBtn);
     container.appendChild(row);

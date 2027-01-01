@@ -319,7 +319,63 @@ def run_tests():
     assert any(r["id"] == pub_id and r["visibility"] == "private" for r in alice_after)
     print("[PASS] 7. Admin unpublish cleans Discover while preserving owner's personal recipe")
 
-    print("\nALL 7 HYBRID COOKBOOK INTEGRATION TESTS PASSED!")
+    # --- Test 8: File-based dish image persistence (/uploads/dishes/) & privacy-safe OG meta tags ---
+    tiny_png_b64 = (
+        "data:image/png;base64,"
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII="
+    )
+    img_recipe_res = client.post(
+        "/api/recipes",
+        headers=auth_header(alice_token),
+        json={
+            "title": "פסטה שמנת פטריות סודית",
+            "category": "פסטה",
+            "request_public": True,
+            "image_url": tiny_png_b64,
+            "ingredients": [{"item": "פסטה", "weight_or_quantity": "500 גרם"}],
+            "instructions": ["לבשל פסטה ולהוסיף רוטב"],
+        },
+    )
+    assert img_recipe_res.status_code == 200, img_recipe_res.text
+    img_recipe_id = img_recipe_res.json()["recipe_id"]
+
+    # Stored as lightweight file URL, NOT raw base64, and served with HTTP 200
+    img_detail = client.get(f"/api/recipes/{img_recipe_id}", headers=auth_header(alice_token)).json()
+    saved_img_url = img_detail["image_url"]
+    assert saved_img_url and saved_img_url.startswith("/uploads/dishes/") and saved_img_url.endswith(".png"), saved_img_url
+    assert client.get(saved_img_url).status_code == 200
+
+    # Private recipe must NEVER leak its title or image into OG meta tags
+    og_priv = client.get(f"/views/view-recipe.html?id={img_recipe_id}")
+    assert og_priv.status_code == 200
+    assert "פסטה שמנת פטריות סודית" not in og_priv.text
+    assert saved_img_url not in og_priv.text
+
+    # Unlisted recipe leaks OG ONLY with valid ?share= token
+    og_unlisted_no_tok = client.get(f"/views/view-recipe.html?id={priv_id}")
+    assert "הקובה הסודי של סבתא" not in og_unlisted_no_tok.text
+    og_unlisted_ok = client.get(f"/views/view-recipe.html?id={priv_id}&share={share_token}")
+    assert og_unlisted_ok.status_code == 200 and "הקובה הסודי של סבתא" in og_unlisted_ok.text
+
+    # Once admin approves, public recipe injects title & /uploads/dishes/... image into OG tags
+    assert (
+        client.post(
+            f"/api/admin/recipes/{img_recipe_id}/review",
+            headers=auth_header(admin_token),
+            json={"action": "approve"},
+        ).status_code
+        == 200
+    )
+    og_pub = client.get(f"/views/view-recipe.html?id={img_recipe_id}")
+    assert og_pub.status_code == 200
+    assert "פסטה שמנת פטריות סודית" in og_pub.text
+    assert saved_img_url in og_pub.text
+
+    # Clean up test uploaded file via recipe deletion
+    assert client.delete(f"/api/recipes/{img_recipe_id}", headers=auth_header(alice_token)).status_code == 200
+    print("[PASS] 8. Dish photo file storage (/uploads/dishes/) & privacy-safe dynamic OG meta tags")
+
+    print("\nALL 8 HYBRID COOKBOOK INTEGRATION TESTS PASSED!")
 
 
 if __name__ == "__main__":

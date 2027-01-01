@@ -39,7 +39,10 @@
     <main id="edit-recipe-page" style="background: white; padding: 30px; border-radius: 12px; box-shadow: 0 4px 6px rgba(0,0,0,0.1); max-width: 800px; margin: 20px auto;">
         <h2 style="color: var(--primary-color);">עריכת מתכון</h2>
         
-        <input type="text" id="edit-recipe-title" aria-label="שם המתכון" placeholder="שם המתכון (למשל: עוגת שוקולד)" required>
+        <label class="form-field-label" for="edit-recipe-title">שם המתכון *</label>
+        <input type="text" id="edit-recipe-title" aria-label="שם המתכון" placeholder="למשל: עוגת שוקולד" required>
+
+        <label class="form-field-label" for="edit-recipe-category">קטגוריה *</label>
         <select id="edit-recipe-category" aria-label="קטגוריית המתכון" required>
             <option value="" disabled selected>בחר קטגוריה...</option>
         </select>

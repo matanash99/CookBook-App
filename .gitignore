@@ -3,12 +3,14 @@
 backend/.env
 *.env.local
 
-# Local SQLite databases & backups
+# Local SQLite databases, backups, uploads & logs
 *.db
 *.db-journal
 *.db-wal
 *.db-shm
 backend/backups/
+backend/uploads/
+backend/logs/
 
 # Python virtualenvs & bytecode
 venv/
