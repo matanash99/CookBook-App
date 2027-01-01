@@ -1,6 +1,11 @@
 import { API_BASE } from './config.js';
 import {
+    cacheCookbookIndex,
+    cacheRecipeDetail,
     escapeHtml,
+    getCachedCookbookIndex,
+    getCachedRecipeDetail,
+    getOfflineBannerHTML,
     getVisibilityBadgeHTML,
     setButtonLoading,
     shareOrCopyRecipeLink,
@@ -174,6 +179,7 @@ export async function initLibrary() {
             throw new Error('Failed to fetch cookbook');
         }
         allCookbookRecipes = await response.json();
+        cacheCookbookIndex(allCookbookRecipes);
 
         rebuildBindersFromFilter();
         renderLibrary();
@@ -181,6 +187,19 @@ export async function initLibrary() {
         handleInitialLibraryRoute();
     } catch (err) {
         console.error('Error loading library', err);
+        const cached = getCachedCookbookIndex();
+        if (cached) {
+            allCookbookRecipes = cached;
+            rebuildBindersFromFilter();
+            renderLibrary();
+            setupEventListeners();
+            handleInitialLibraryRoute();
+            const libView = document.getElementById('library-view');
+            if (libView && !libView.querySelector('.offline-cooking-banner')) {
+                libView.insertAdjacentHTML('afterbegin', getOfflineBannerHTML());
+            }
+            return;
+        }
         document.getElementById('binder-shelf').innerHTML = '<div class="bookcase-empty">שגיאה בטעינת הקלסרים.</div>';
     }
 }
@@ -702,11 +721,24 @@ async function renderPage() {
         try {
             const token = localStorage.getItem('token');
             const shareQuery = recipeSummary.share_token ? `?share=${encodeURIComponent(recipeSummary.share_token)}` : '';
-            const response = await fetch(`${API_BASE}/recipes/${recipeSummary.id}${shareQuery}`, {
-                headers: { 'Authorization': `Bearer ${token}` }
-            });
-            if (!response.ok) throw new Error('Recipe not found');
-            const fullRecipe = await response.json();
+            let fullRecipe = null;
+            let loadedOffline = false;
+            try {
+                const response = await fetch(`${API_BASE}/recipes/${recipeSummary.id}${shareQuery}`, {
+                    headers: { 'Authorization': `Bearer ${token}` }
+                });
+                if (!response.ok) throw new Error('Recipe not found');
+                fullRecipe = await response.json();
+                cacheRecipeDetail(fullRecipe);
+            } catch (fetchErr) {
+                const cachedRec = getCachedRecipeDetail(recipeSummary.id);
+                if (cachedRec) {
+                    fullRecipe = cachedRec;
+                    loadedOffline = true;
+                } else {
+                    throw fetchErr;
+                }
+            }
 
             const currentUserId = parseInt(localStorage.getItem('user_id'));
             const isMine = fullRecipe.owner_id === currentUserId;
@@ -736,6 +768,7 @@ async function renderPage() {
             }
 
             let html = `
+                ${loadedOffline ? getOfflineBannerHTML() : ''}
                 <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 24px; flex-wrap: wrap; gap: 12px;">
                     <div>
                         <h1 style="font-family: var(--font-serif); font-size: 2.5rem; line-height: 1.25; margin: 0 0 16px 0;">${escapeHtml(fullRecipe.title)}</h1>

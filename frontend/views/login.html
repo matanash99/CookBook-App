@@ -53,6 +53,48 @@
                         </button>
                     </div>
                     <button type="submit" id="login-submit-btn" style="margin-top: 14px; border-radius: 6px;">התחבר</button>
+                    <div style="text-align: center; margin-top: 12px;">
+                        <button type="button" id="show-forgot-pw-btn" class="text-link-btn">שכחתי סיסמה?</button>
+                    </div>
+                </form>
+            </div>
+
+            <!-- FORGOT PASSWORD PANEL -->
+            <div id="forgot-password-panel" class="auth-panel">
+                <form id="forgot-password-form" novalidate>
+                    <p class="auth-hint-text" style="font-size: 0.9rem; margin-bottom: 10px;">
+                        הזן את כתובת האימייל שלך ונשלח אליך קישור מאובטח לבחירת סיסמה חדשה.
+                    </p>
+                    <label class="form-field-label" for="forgot-email">כתובת אימייל</label>
+                    <input type="email" id="forgot-email" aria-label="כתובת אימייל לאיפוס סיסמה" placeholder="name@gmail.com" autocomplete="email" required>
+                    <button type="submit" id="forgot-submit-btn" style="margin-top: 14px; border-radius: 6px;">שלח קישור לאיפוס סיסמה</button>
+                    <div style="text-align: center; margin-top: 12px;">
+                        <button type="button" id="back-to-login-btn" class="text-link-btn">חזרה להתחברות</button>
+                    </div>
+                </form>
+            </div>
+
+            <!-- RESET PASSWORD PANEL (via ?reset_token=...) -->
+            <div id="reset-password-panel" class="auth-panel">
+                <form id="reset-password-form" novalidate>
+                    <p class="auth-hint-text" style="font-size: 0.9rem; margin-bottom: 10px;">
+                        בחר סיסמה חדשה עבור חשבונך (לפחות 8 תווים).
+                    </p>
+                    <label class="form-field-label" for="reset-new-password">סיסמה חדשה *</label>
+                    <div class="password-input-wrap">
+                        <input type="password" id="reset-new-password" aria-label="סיסמה חדשה" placeholder="לפחות 8 תווים" autocomplete="new-password" required>
+                        <button type="button" class="pw-toggle-btn" data-toggle-pw="reset-new-password" aria-label="הצג סיסמה">
+                            <span class="material-symbols-outlined" style="font-size:20px;" aria-hidden="true">visibility</span>
+                        </button>
+                    </div>
+                    <label class="form-field-label" for="reset-confirm-password">אימות סיסמה חדשה *</label>
+                    <div class="password-input-wrap">
+                        <input type="password" id="reset-confirm-password" aria-label="אימות סיסמה חדשה" placeholder="הזן סיסמה שוב" autocomplete="new-password" required>
+                        <button type="button" class="pw-toggle-btn" data-toggle-pw="reset-confirm-password" aria-label="הצג סיסמה">
+                            <span class="material-symbols-outlined" style="font-size:20px;" aria-hidden="true">visibility</span>
+                        </button>
+                    </div>
+                    <button type="submit" id="reset-submit-btn" style="margin-top: 14px; border-radius: 6px;">שמור סיסמה חדשה</button>
                 </form>
             </div>
 

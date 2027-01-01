@@ -18,6 +18,12 @@ Base = declarative_base()
 VALID_VISIBILITIES = ("private", "unlisted", "public")
 VALID_PUBLIC_REQUEST_STATUSES = ("none", "pending", "approved", "rejected")
 
+DEFAULT_FEATURE_FLAGS = (
+    ("ai_scanning_enabled", True, "סריקת מתכונים מתמונה בעזרת AI"),
+    ("public_requests_enabled", True, "הגשת בקשות לפרסום מתכונים במאגר הציבורי"),
+    ("registration_enabled", True, "פתיחת הרשמה למשתמשים חדשים"),
+)
+
 saved_recipes_table = Table(
     'saved_recipes',
     Base.metadata,
@@ -210,6 +216,24 @@ def run_migrations(target_engine=engine):
                     {"fn": first_part, "ln": last_part, "uid": uid},
                 )
 
+    # 3. Ensure Plan 2 tables exist & seed default feature flags
+    Base.metadata.create_all(bind=target_engine)
+    with target_engine.begin() as conn:
+        now_iso = datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S")
+        for flag_key, default_enabled, desc_text in DEFAULT_FEATURE_FLAGS:
+            exists = conn.execute(
+                text("SELECT 1 FROM feature_flags WHERE key = :k"),
+                {"k": flag_key},
+            ).fetchone()
+            if not exists:
+                conn.execute(
+                    text(
+                        "INSERT INTO feature_flags (key, enabled, description, updated_at) "
+                        "VALUES (:k, :en, :d, :now)"
+                    ),
+                    {"k": flag_key, "en": 1 if default_enabled else 0, "d": desc_text, "now": now_iso},
+                )
+
 
 class Ingredient(Base):
     __tablename__ = "ingredients"
@@ -230,3 +254,42 @@ class Instruction(Base):
     recipe_id = Column(Integer, ForeignKey("recipes.id"))
 
     recipe = relationship("Recipe", back_populates="instructions")
+
+
+class PasswordResetToken(Base):
+    __tablename__ = "password_reset_tokens"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    token_hash = Column(String, unique=True, nullable=False, index=True)
+    expires_at = Column(DateTime, nullable=False)
+    used = Column(Boolean, default=False, nullable=False)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class RecipeReport(Base):
+    __tablename__ = "recipe_reports"
+
+    id = Column(Integer, primary_key=True, index=True)
+    recipe_id = Column(Integer, ForeignKey("recipes.id", ondelete="CASCADE"), nullable=False, index=True)
+    reporter_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
+    reason = Column(String, nullable=False)
+    status = Column(String, default="open", nullable=False, index=True)  # open | resolved | dismissed
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class FeatureFlag(Base):
+    __tablename__ = "feature_flags"
+
+    key = Column(String, primary_key=True)
+    enabled = Column(Boolean, default=True, nullable=False)
+    description = Column(String, nullable=False)
+    updated_at = Column(DateTime, default=datetime.utcnow)
+
+
+class AppEvent(Base):
+    __tablename__ = "app_events"
+
+    id = Column(Integer, primary_key=True, index=True)
+    event_type = Column(String, nullable=False, index=True)
+    created_at = Column(DateTime, default=datetime.utcnow, index=True)

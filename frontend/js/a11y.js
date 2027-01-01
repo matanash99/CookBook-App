@@ -2,6 +2,22 @@ import { ACCESSIBILITY_CONTACT } from './config.js';
 import { escapeHtml } from './utils.js';
 
 const A11Y_STORAGE_KEY = 'cookbook_a11y_prefs';
+const THEME_STORAGE_KEY = 'cookbook_theme';
+
+function loadTheme() {
+    try {
+        return localStorage.getItem(THEME_STORAGE_KEY) === 'dark' ? 'dark' : 'light';
+    } catch {
+        return 'light';
+    }
+}
+
+function applyThemeToDocument(theme) {
+    document.documentElement.classList.toggle('theme-dark', theme === 'dark');
+}
+
+let currentTheme = loadTheme();
+applyThemeToDocument(currentTheme);
 
 const DEFAULT_PREFS = {
     fontScale: 0,       // 0 = 100%, 1 = 115%, 2 = 130%
@@ -338,14 +354,69 @@ function populateAccessibilityStatementContact() {
     `;
 }
 
+function mountThemeToggleButton() {
+    const controls = document.querySelector('.top-nav .user-controls');
+    if (!controls || document.getElementById('theme-toggle-btn')) return;
+
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.id = 'theme-toggle-btn';
+    btn.className = 'theme-toggle-btn';
+
+    const syncIcon = () => {
+        const isDark = currentTheme === 'dark';
+        btn.setAttribute('aria-label', isDark ? 'עבור למצב בהיר' : 'עבור למצב כהה');
+        btn.setAttribute('aria-pressed', isDark ? 'true' : 'false');
+        btn.title = isDark ? 'מצב בהיר' : 'מצב כהה';
+        btn.innerHTML = `<span class="material-symbols-outlined" aria-hidden="true">${isDark ? 'light_mode' : 'dark_mode'}</span>`;
+    };
+
+    syncIcon();
+    btn.addEventListener('click', () => {
+        const nextTheme = currentTheme === 'dark' ? 'light' : 'dark';
+        const doSwap = () => {
+            currentTheme = nextTheme;
+            try { localStorage.setItem(THEME_STORAGE_KEY, currentTheme); } catch {}
+            applyThemeToDocument(currentTheme);
+            syncIcon();
+        };
+
+        const reduceMotion = document.documentElement.classList.contains('a11y-reduce-motion')
+            || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+        if (!reduceMotion && typeof document.startViewTransition === 'function') {
+            const rect = btn.getBoundingClientRect();
+            const x = Math.round(rect.left + rect.width / 2);
+            const y = Math.round(rect.top + rect.height / 2);
+            const maxRadius = Math.hypot(
+                Math.max(x, window.innerWidth - x),
+                Math.max(y, window.innerHeight - y)
+            );
+            const transition = document.startViewTransition(doSwap);
+            transition.ready.then(() => {
+                document.documentElement.animate(
+                    { clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${maxRadius}px at ${x}px ${y}px)`] },
+                    { duration: 380, easing: 'ease-out', pseudoElement: '::view-transition-new(root)' }
+                );
+            }).catch(() => {});
+        } else {
+            doSwap();
+        }
+    });
+
+    controls.prepend(btn);
+}
+
 let a11yInitialized = false;
 
 export function setupAccessibility() {
     if (a11yInitialized) return;
     a11yInitialized = true;
 
+    applyThemeToDocument(currentTheme);
     applyPrefsToDocument(currentPrefs);
     setupSkipLinkAndLandmarks();
+    mountThemeToggleButton();
     mountAccessibilityWidget();
     populateAccessibilityStatementContact();
     silenceDecorativeIcons(document);

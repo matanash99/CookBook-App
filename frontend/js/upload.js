@@ -38,6 +38,27 @@ export function setupUpload() {
         initialChecked: false
     });
 
+    // Respect live Admin Feature Flags on Upload page
+    fetch(`${API_BASE}/config/flags`)
+        .then(r => (r.ok ? r.json() : null))
+        .then(flags => {
+            if (!flags) return;
+            if (flags.ai_scanning_enabled === false) {
+                const initScan = document.getElementById('initial-scanner');
+                const appendScan = document.getElementById('append-scanner');
+                if (initScan) {
+                    initScan.innerHTML = `<div class="offline-cooking-banner" style="margin-bottom:14px;">סריקת מתכונים ב-AI מושהית זמנית — ניתן להזין מתכונים ידנית למטה.</div>`;
+                }
+                if (appendScan) appendScan.style.display = 'none';
+            }
+            if (flags.public_requests_enabled === false) {
+                const pubCard = document.getElementById('upload-public-request-card');
+                if (pubCard) pubCard.style.display = 'none';
+                publicReqCtrl.setRequested(false);
+            }
+        })
+        .catch(() => {});
+
     function setUploadStep(stepNum) {
         const stepper = document.getElementById('upload-stepper');
         if (!stepper) return;

@@ -1,11 +1,13 @@
 import base64
 from collections import defaultdict, deque
-from datetime import datetime
+from datetime import datetime, timedelta
+import hashlib
 import html as html_lib
+import json
 import logging
 from fastapi import FastAPI, Depends, UploadFile, File, HTTPException, status, Request, Query
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 from fastapi.security import OAuth2PasswordBearer
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -29,9 +31,14 @@ from database import (
     Ingredient,
     Instruction,
     User,
+    PasswordResetToken,
+    RecipeReport,
+    FeatureFlag,
+    AppEvent,
     VALID_VISIBILITIES,
     run_migrations,
 )
+from email_service import send_password_reset_email
 from logging_config import configure_logging
 from ocr_service import process_recipe_image
 import auth
@@ -366,6 +373,42 @@ class AccountDeleteRequest(BaseModel):
     confirm_delete: bool = False
 
 
+class ForgotPasswordRequest(BaseModel):
+    email: str
+
+
+class ResetPasswordRequest(BaseModel):
+    token: str
+    new_password: str
+
+
+class RecipeReportRequest(BaseModel):
+    reason: str
+
+
+class AdminReportResolveRequest(BaseModel):
+    action: str  # "dismiss" | "unpublish"
+
+
+class FeatureFlagUpdateRequest(BaseModel):
+    enabled: bool
+
+
+def is_feature_enabled(db: Session, key: str, default: bool = True) -> bool:
+    flag = db.query(FeatureFlag).filter(FeatureFlag.key == key).first()
+    if not flag:
+        return default
+    return bool(flag.enabled)
+
+
+def record_app_event(db: Session, event_type: str):
+    try:
+        db.add(AppEvent(event_type=event_type, created_at=datetime.utcnow()))
+        db.commit()
+    except Exception:
+        db.rollback()
+
+
 class IngredientCreate(BaseModel):
     item: str
     weight_or_quantity: str
@@ -551,6 +594,12 @@ def health_check(db: Session = Depends(get_db)):
     }
 
 
+@app.get("/api/config/flags")
+def get_public_feature_flags(db: Session = Depends(get_db)):
+    flags = db.query(FeatureFlag).all()
+    return {f.key: bool(f.enabled) for f in flags}
+
+
 # --- AUTHENTICATION & USER PROFILE ENDPOINTS ---
 @app.get("/api/auth/config")
 def get_auth_config():
@@ -565,6 +614,8 @@ def register_user(
     db: Session = Depends(get_db),
 ):
     check_auth_rate_limit(request)
+    if not is_feature_enabled(db, "registration_enabled", default=True):
+        raise HTTPException(status_code=503, detail="הרשמת משתמשים חדשים מושהית זמנית. נסה שוב מאוחר יותר.")
 
     email = validate_email_address(payload.email)
     password = validate_password_strength(payload.password)
@@ -711,6 +762,83 @@ def google_login_or_register(
     return serialize_auth_response(db_user)
 
 
+@app.post("/api/auth/forgot-password")
+def forgot_password(
+    payload: ForgotPasswordRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    check_auth_rate_limit(request)
+    email = validate_email_address(payload.email)
+    user = db.query(User).filter(func.lower(User.email) == email, User.is_active == True).first()  # noqa: E712
+
+    if user:
+        raw_token = secrets.token_urlsafe(32)
+        token_hash = hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+        expires_at = datetime.utcnow() + timedelta(minutes=30)
+
+        # Invalidate any older unused reset tokens for this user
+        db.query(PasswordResetToken).filter(
+            PasswordResetToken.user_id == user.id,
+            PasswordResetToken.used == False,  # noqa: E712
+        ).update({"used": True}, synchronize_session=False)
+
+        db.add(
+            PasswordResetToken(
+                user_id=user.id,
+                token_hash=token_hash,
+                expires_at=expires_at,
+                used=False,
+            )
+        )
+        db.commit()
+
+        base_url = str(request.base_url).rstrip("/")
+        reset_url = f"{base_url}/views/login.html?reset_token={raw_token}"
+        try:
+            send_password_reset_email(email, reset_url, recipient_name=user.greeting_name)
+        except Exception:
+            logger.exception("Failed sending password reset email for user_id=%s", user.id)
+
+    # Always return a generic response so we never reveal whether an email is registered
+    return {"message": "אם כתובת האימייל רשומה במערכת, נשלח אליך קישור לאיפוס סיסמה."}
+
+
+@app.post("/api/auth/reset-password")
+def reset_password(
+    payload: ResetPasswordRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    check_auth_rate_limit(request)
+    raw_token = (payload.token or "").strip()
+    if len(raw_token) < 16:
+        raise HTTPException(status_code=400, detail="קישור איפוס הסיסמה אינו תקין או שפג תוקפו")
+
+    new_pw = validate_password_strength(payload.new_password)
+    token_hash = hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+
+    token_row = (
+        db.query(PasswordResetToken)
+        .filter(
+            PasswordResetToken.token_hash == token_hash,
+            PasswordResetToken.used == False,  # noqa: E712
+        )
+        .first()
+    )
+    if not token_row or token_row.expires_at < datetime.utcnow():
+        raise HTTPException(status_code=400, detail="קישור איפוס הסיסמה פג תוקף או כבר נוצל. בקש קישור חדש.")
+
+    user = db.query(User).filter(User.id == token_row.user_id, User.is_active == True).first()  # noqa: E712
+    if not user:
+        raise HTTPException(status_code=400, detail="לא ניתן לאפס סיסמה עבור חשבון זה")
+
+    user.hashed_password = auth.get_password_hash(new_pw)
+    token_row.used = True
+    db.commit()
+    return {"message": "הסיסמה עודכנה בהצלחה! כעת ניתן להתחבר עם הסיסמה החדשה."}
+
+
 @app.get("/api/users/me")
 def get_my_profile(current_user: User = Depends(get_current_user)):
     return serialize_user_profile(current_user)
@@ -839,19 +967,78 @@ def delete_my_account(
     return {"message": "החשבון וכל הנתונים המשויכים אליו נמחקו לצמיתות"}
 
 
+@app.get("/api/users/me/export")
+def export_my_cookbook(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    owned_recipes = (
+        db.query(Recipe)
+        .filter(Recipe.owner_id == current_user.id)
+        .order_by(desc(Recipe.created_at))
+        .all()
+    )
+    exported_owned = []
+    for r in owned_recipes:
+        ordered_inst = sorted(r.instructions, key=lambda inst: inst.step_number or 0)
+        exported_owned.append(
+            {
+                "id": r.id,
+                "title": r.title,
+                "category": r.category,
+                "visibility": r.visibility,
+                "created_at": r.created_at.isoformat() if r.created_at else None,
+                "ingredients": [{"item": i.item, "amount": i.amount} for i in r.ingredients],
+                "instructions": [inst.instruction_text for inst in ordered_inst],
+            }
+        )
+
+    exported_saved = [
+        {
+            "id": r.id,
+            "title": r.title,
+            "category": r.category,
+            "owner_username": r.owner.public_name if r.owner else None,
+        }
+        for r in current_user.saved_recipes
+        if r.owner_id != current_user.id and r.visibility in ("public", "unlisted")
+    ]
+
+    return {
+        "exported_at": datetime.utcnow().isoformat() + "Z",
+        "user": {
+            "public_name": current_user.public_name,
+            "first_name": current_user.first_name or "",
+            "last_name": current_user.last_name or "",
+            "display_name": current_user.display_name or "",
+            "email": current_user.email,
+        },
+        "owned_recipes": exported_owned,
+        "saved_recipes": exported_saved,
+    }
+
+
 # --- OCR & RECIPE ENDPOINTS ---
 @app.post("/api/upload-scan")
 def upload_and_scan(
     request: Request,
     file: UploadFile = File(...),
+    db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    if not is_feature_enabled(db, "ai_scanning_enabled", default=True):
+        raise HTTPException(
+            status_code=503,
+            detail="שירות הסריקה ב-AI מושהה זמנית. ניתן להמשיך להזין מתכונים ידנית.",
+        )
     check_scan_rate_limit(request, current_user.id)
+    record_app_event(db, "scan_started")
     try:
         image_bytes = file.file.read()
         if len(image_bytes) > 10 * 1024 * 1024:
             raise HTTPException(status_code=413, detail="הקובץ גדול מדי לסריקה")
         scanned_data = process_recipe_image(image_bytes)
+        record_app_event(db, "scan_succeeded")
         return scanned_data
     except HTTPException:
         raise
@@ -886,6 +1073,8 @@ def create_recipe(
 
     vis = normalize_visibility(requested_vis, default="private")
     wants_public = bool(recipe.request_public)
+    if wants_public and not is_feature_enabled(db, "public_requests_enabled", default=True):
+        wants_public = False
 
     db_recipe = Recipe(
         title=title,
@@ -911,6 +1100,9 @@ def create_recipe(
         db.add(Instruction(step_number=i + 1, instruction_text=step_text, recipe_id=db_recipe.id))
 
     db.commit()
+    record_app_event(db, "recipe_created")
+    if wants_public:
+        record_app_event(db, "public_requested")
     return {
         "message": "Recipe saved successfully!",
         "recipe_id": db_recipe.id,
@@ -1213,10 +1405,14 @@ def request_recipe_public(
     if recipe.visibility == "public":
         raise HTTPException(status_code=400, detail="המתכון כבר מפורסם במאגר הציבורי")
 
+    if not is_feature_enabled(db, "public_requests_enabled", default=True):
+        raise HTTPException(status_code=503, detail="הגשת בקשות לפרסום ציבורי מושהית זמנית.")
+
     recipe.public_request_status = "pending"
     recipe.public_requested_at = datetime.utcnow()
     recipe.public_review_note = None
     db.commit()
+    record_app_event(db, "public_requested")
 
     return {
         "message": "הבקשה לפרסום במאגר הציבורי נשלחה לאישור מנהל",
@@ -1254,6 +1450,47 @@ def cancel_recipe_public_request(
         "visibility": recipe.visibility,
         "public_request_status": recipe.public_request_status,
     }
+
+
+@app.post("/api/recipes/{recipe_id}/report")
+def report_public_recipe(
+    recipe_id: int,
+    payload: RecipeReportRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    recipe = db.query(Recipe).filter(Recipe.id == recipe_id).first()
+    if not recipe or recipe.visibility != "public":
+        raise HTTPException(status_code=404, detail="המתכון לא נמצא במאגר הציבורי")
+    if recipe.owner_id == current_user.id:
+        raise HTTPException(status_code=400, detail="לא ניתן לדווח על מתכון שלך")
+
+    reason = CONTROL_AND_TAG_RE.sub("", (payload.reason or "")).strip()[:300]
+    if len(reason) < 3:
+        raise HTTPException(status_code=400, detail="נא לציין סיבה קצרה לדיווח")
+
+    existing = (
+        db.query(RecipeReport)
+        .filter(
+            RecipeReport.recipe_id == recipe_id,
+            RecipeReport.reporter_id == current_user.id,
+            RecipeReport.status == "open",
+        )
+        .first()
+    )
+    if existing:
+        raise HTTPException(status_code=400, detail="כבר שלחת דיווח פתוח עבור מתכון זה")
+
+    report = RecipeReport(
+        recipe_id=recipe_id,
+        reporter_id=current_user.id,
+        reason=reason,
+        status="open",
+    )
+    db.add(report)
+    db.commit()
+    db.refresh(report)
+    return {"message": "הדיווח נשלח לבדיקת מנהל המערכת. תודה!", "report_id": report.id}
 
 
 @app.post("/api/recipes/{recipe_id}/fork")
@@ -1719,6 +1956,130 @@ def delete_user(user_id: int, db: Session = Depends(get_db), admin_user: User = 
     return {"message": "User and their recipes deleted successfully"}
 
 
+@app.get("/api/admin/reports")
+def get_admin_reports(db: Session = Depends(get_db), admin_user: User = Depends(get_admin_user)):
+    reports = (
+        db.query(RecipeReport)
+        .filter(RecipeReport.status == "open")
+        .order_by(asc(RecipeReport.created_at))
+        .all()
+    )
+    items = []
+    for rep in reports:
+        rec = db.query(Recipe).filter(Recipe.id == rep.recipe_id).first()
+        reporter = db.query(User).filter(User.id == rep.reporter_id).first() if rep.reporter_id else None
+        items.append(
+            {
+                "id": rep.id,
+                "recipe_id": rep.recipe_id,
+                "recipe_title": rec.title if rec else "(מתכון שנמחק)",
+                "recipe_category": rec.category if rec else "",
+                "recipe_owner": rec.owner.public_name if (rec and rec.owner) else "Unknown",
+                "reporter_name": reporter.public_name if reporter else "משתמש",
+                "reason": rep.reason,
+                "created_at": rep.created_at,
+            }
+        )
+    return {"total": len(items), "reports": items}
+
+
+@app.post("/api/admin/reports/{report_id}/resolve")
+def resolve_admin_report(
+    report_id: int,
+    payload: AdminReportResolveRequest,
+    db: Session = Depends(get_db),
+    admin_user: User = Depends(get_admin_user),
+):
+    rep = db.query(RecipeReport).filter(RecipeReport.id == report_id).first()
+    if not rep:
+        raise HTTPException(status_code=404, detail="Report not found")
+
+    action = (payload.action or "").strip().lower()
+    if action == "unpublish":
+        rec = db.query(Recipe).filter(Recipe.id == rep.recipe_id).first()
+        if rec:
+            rec.visibility = "private"
+            rec.public_request_status = "none"
+            rec.public_requested_at = None
+        db.query(RecipeReport).filter(
+            RecipeReport.recipe_id == rep.recipe_id,
+            RecipeReport.status == "open",
+        ).update({"status": "resolved"}, synchronize_session=False)
+        db.commit()
+        return {"message": "המתכון הועבר לפרטי והדיווח נסגר", "status": "resolved"}
+
+    if action == "dismiss":
+        rep.status = "dismissed"
+        db.commit()
+        return {"message": "הדיווח נדחה ונסגר", "status": "dismissed"}
+
+    raise HTTPException(status_code=400, detail="Invalid action (expected 'dismiss' or 'unpublish')")
+
+
+@app.get("/api/admin/flags")
+def get_admin_flags(db: Session = Depends(get_db), admin_user: User = Depends(get_admin_user)):
+    flags = db.query(FeatureFlag).order_by(asc(FeatureFlag.key)).all()
+    return [
+        {
+            "key": f.key,
+            "enabled": bool(f.enabled),
+            "description": f.description,
+            "updated_at": f.updated_at,
+        }
+        for f in flags
+    ]
+
+
+@app.patch("/api/admin/flags/{flag_key}")
+def update_admin_flag(
+    flag_key: str,
+    payload: FeatureFlagUpdateRequest,
+    db: Session = Depends(get_db),
+    admin_user: User = Depends(get_admin_user),
+):
+    flag = db.query(FeatureFlag).filter(FeatureFlag.key == flag_key).first()
+    if not flag:
+        raise HTTPException(status_code=404, detail="Feature flag not found")
+    flag.enabled = bool(payload.enabled)
+    flag.updated_at = datetime.utcnow()
+    db.commit()
+    return {"key": flag.key, "enabled": bool(flag.enabled), "description": flag.description}
+
+
+@app.get("/api/admin/analytics")
+def get_admin_analytics(db: Session = Depends(get_db), admin_user: User = Depends(get_admin_user)):
+    now = datetime.utcnow()
+    since_7d = now - timedelta(days=7)
+    since_30d = now - timedelta(days=30)
+
+    event_keys = ("scan_started", "scan_succeeded", "recipe_created", "public_requested")
+    counts_7d = {}
+    counts_30d = {}
+    for k in event_keys:
+        counts_7d[k] = (
+            db.query(AppEvent)
+            .filter(AppEvent.event_type == k, AppEvent.created_at >= since_7d)
+            .count()
+        )
+        counts_30d[k] = (
+            db.query(AppEvent)
+            .filter(AppEvent.event_type == k, AppEvent.created_at >= since_30d)
+            .count()
+        )
+
+    return {
+        "totals": {
+            "users": db.query(User).count(),
+            "recipes": db.query(Recipe).count(),
+            "public_recipes": db.query(Recipe).filter(Recipe.visibility == "public").count(),
+            "pending_requests": db.query(Recipe).filter(Recipe.public_request_status == "pending").count(),
+            "open_reports": db.query(RecipeReport).filter(RecipeReport.status == "open").count(),
+        },
+        "last_7_days": counts_7d,
+        "last_30_days": counts_30d,
+    }
+
+
 # --- SERVE FRONTEND, DYNAMIC OG PREVIEWS & ERROR HANDLERS ---
 NOT_FOUND_PAGE = os.path.join(FRONTEND_DIR, "views", "404.html")
 VIEW_RECIPE_PAGE = os.path.join(FRONTEND_DIR, "views", "view-recipe.html")
@@ -1739,6 +2100,7 @@ def serve_view_recipe_with_og_tags(
     og_title = "ספר המתכונים"
     og_desc = "שמור מתכונים משפחתיים, סרוק מחברות ושתף עם האהובים עליך"
     og_image = f"{base_url}/assets/icon_512.png"
+    json_ld_block = ""
 
     if id is not None:
         recipe = db.query(Recipe).filter(Recipe.id == id).first()
@@ -1754,13 +2116,33 @@ def serve_view_recipe_with_og_tags(
             )
             if is_public_or_valid_share:
                 og_title = f"{recipe.title} — ספר המתכונים"
-                author = f" · מאת {recipe.owner.public_name}" if recipe.owner else ""
+                author_name = recipe.owner.public_name if recipe.owner else None
+                author = f" · מאת {author_name}" if author_name else ""
                 og_desc = f"קטגוריה: {recipe.category}{author}"
                 if recipe.image_url:
                     if recipe.image_url.startswith(("http://", "https://")):
                         og_image = recipe.image_url
                     elif recipe.image_url.startswith(("/uploads/", "/assets/")):
                         og_image = f"{base_url}{recipe.image_url}"
+
+                if recipe.visibility == "public":
+                    ordered_inst = sorted(recipe.instructions, key=lambda inst: inst.step_number or 0)
+                    ld_obj = {
+                        "@context": "https://schema.org",
+                        "@type": "Recipe",
+                        "name": recipe.title,
+                        "recipeCategory": recipe.category,
+                        "image": [og_image],
+                        "author": {"@type": "Person", "name": author_name or "ספר המתכונים"},
+                        "recipeIngredient": [
+                            f"{i.amount} {i.item}".strip() for i in recipe.ingredients
+                        ],
+                        "recipeInstructions": [
+                            {"@type": "HowToStep", "text": inst.instruction_text} for inst in ordered_inst
+                        ],
+                    }
+                    safe_ld = json.dumps(ld_obj, ensure_ascii=False).replace("</", "<\\/")
+                    json_ld_block = f'\n    <script type="application/ld+json">{safe_ld}</script>'
 
     safe_title = html_lib.escape(og_title, quote=True)
     safe_desc = html_lib.escape(og_desc, quote=True)
@@ -1777,6 +2159,7 @@ def serve_view_recipe_with_og_tags(
         f'    <meta name="twitter:title" content="{safe_title}">\n'
         f'    <meta name="twitter:description" content="{safe_desc}">\n'
         f'    <meta name="twitter:image" content="{safe_img}">'
+        f'{json_ld_block}'
     )
 
     html_content = re.sub(r"<title>.*?</title>", f"<title>{safe_title}</title>", html_content, count=1)
@@ -1827,6 +2210,52 @@ async def unhandled_exception_handler(request: Request, exc: Exception):
             '</body></html>'
         ),
     )
+
+
+@app.get("/robots.txt", response_class=PlainTextResponse)
+def robots_txt(request: Request):
+    base_url = str(request.base_url).rstrip("/")
+    return (
+        "User-agent: *\n"
+        "Allow: /\n"
+        "Disallow: /api/\n"
+        "Disallow: /views/admin.html\n"
+        "Disallow: /views/profile.html\n"
+        "Disallow: /views/edit-recipe.html\n"
+        f"Sitemap: {base_url}/sitemap.xml\n"
+    )
+
+
+@app.get("/sitemap.xml")
+def sitemap_xml(request: Request, db: Session = Depends(get_db)):
+    base_url = str(request.base_url).rstrip("/")
+    static_urls = [
+        f"{base_url}/views/index.html",
+        f"{base_url}/views/accessibility.html",
+        f"{base_url}/views/privacy.html",
+        f"{base_url}/views/terms.html",
+    ]
+    public_recipes = (
+        db.query(Recipe.id, Recipe.created_at)
+        .filter(Recipe.visibility == "public")
+        .order_by(desc(Recipe.created_at))
+        .all()
+    )
+
+    entries = [f"  <url><loc>{html_lib.escape(u)}</loc></url>" for u in static_urls]
+    for rid, created_at in public_recipes:
+        lastmod = f"<lastmod>{created_at.strftime('%Y-%m-%d')}</lastmod>" if created_at else ""
+        entries.append(
+            f"  <url><loc>{html_lib.escape(f'{base_url}/views/view-recipe.html?id={rid}')}</loc>{lastmod}</url>"
+        )
+
+    xml_body = (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+        + "\n".join(entries)
+        + "\n</urlset>\n"
+    )
+    return Response(content=xml_body, media_type="application/xml")
 
 
 @app.get("/")

@@ -569,6 +569,67 @@ export function collapseAndRemove(el) {
     }, 240);
 }
 
+const OFFLINE_INDEX_KEY = 'cookbook_offline_index';
+const OFFLINE_RECIPES_KEY = 'cookbook_offline_recipes';
+const MAX_OFFLINE_RECIPES = 50;
+
+export function cacheCookbookIndex(recipes) {
+    try {
+        if (!Array.isArray(recipes)) return;
+        localStorage.setItem(OFFLINE_INDEX_KEY, JSON.stringify(recipes));
+    } catch {
+        // ignore quota errors
+    }
+}
+
+export function getCachedCookbookIndex() {
+    try {
+        const raw = localStorage.getItem(OFFLINE_INDEX_KEY);
+        const parsed = raw ? JSON.parse(raw) : null;
+        return Array.isArray(parsed) ? parsed : null;
+    } catch {
+        return null;
+    }
+}
+
+export function cacheRecipeDetail(recipe) {
+    try {
+        if (!recipe || !recipe.id) return;
+        const raw = localStorage.getItem(OFFLINE_RECIPES_KEY);
+        const map = raw ? JSON.parse(raw) : {};
+        const slimRecipe = {
+            ...recipe,
+            image_url: (recipe.image_url && recipe.image_url.length > 200000) ? null : recipe.image_url,
+            _cachedAt: Date.now()
+        };
+        map[String(recipe.id)] = slimRecipe;
+
+        const keys = Object.keys(map);
+        if (keys.length > MAX_OFFLINE_RECIPES) {
+            keys.sort((a, b) => (map[a]._cachedAt || 0) - (map[b]._cachedAt || 0));
+            keys.slice(0, keys.length - MAX_OFFLINE_RECIPES).forEach(k => delete map[k]);
+        }
+        localStorage.setItem(OFFLINE_RECIPES_KEY, JSON.stringify(map));
+    } catch {
+        // ignore storage quota errors
+    }
+}
+
+export function getCachedRecipeDetail(recipeId) {
+    try {
+        const raw = localStorage.getItem(OFFLINE_RECIPES_KEY);
+        if (!raw) return null;
+        const map = JSON.parse(raw);
+        return map[String(recipeId)] || null;
+    } catch {
+        return null;
+    }
+}
+
+export function getOfflineBannerHTML() {
+    return `<div class="offline-cooking-banner" role="status"><span class="material-symbols-outlined" aria-hidden="true">cloud_off</span><span>מצב לא מקוון — מציג גרסה שמורה מהמכשיר כדי שתוכל להמשיך לבשל</span></div>`;
+}
+
 export function getRecipeSkeletonHTML(count = 3) {
     return Array.from({ length: count })
         .map(() => '<div class="skeleton-card" aria-hidden="true"></div>')

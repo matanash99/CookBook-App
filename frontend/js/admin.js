@@ -46,6 +46,10 @@ export function setupAdminDashboard() {
                 loadAdminUsers();
             } else if (tab.dataset.target === 'review-panel') {
                 loadPublicRequests();
+            } else if (tab.dataset.target === 'reports-panel') {
+                loadAdminReports();
+            } else if (tab.dataset.target === 'settings-panel') {
+                loadAdminFlagsAndAnalytics();
             } else {
                 loadAdminRecipes();
             }
@@ -105,8 +109,204 @@ export function setupAdminDashboard() {
         loadAdminRecipes();
     });
 
-    // Initial Load: review queue + background count
+    // Initial Load: review queue + open reports badge
     loadPublicRequests();
+    refreshOpenReportsCount();
+}
+
+function updateReportsBadge(count) {
+    const badge = document.getElementById('open-reports-badge');
+    if (!badge) return;
+    const num = Number(count) || 0;
+    badge.textContent = String(num);
+    badge.style.display = num > 0 ? 'inline-flex' : 'none';
+}
+
+async function refreshOpenReportsCount() {
+    const token = localStorage.getItem('token');
+    try {
+        const res = await fetch(`${API_BASE}/admin/reports`, {
+            headers: { 'Authorization': `Bearer ${token}` }
+        });
+        if (res.ok) {
+            const data = await res.json();
+            updateReportsBadge(data.total ?? 0);
+        }
+    } catch {
+        // ignore background badge error
+    }
+}
+
+async function loadAdminReports() {
+    const token = localStorage.getItem('token');
+    const container = document.getElementById('admin-reports-list');
+    if (!container) return;
+
+    try {
+        const res = await fetch(`${API_BASE}/admin/reports`, {
+            headers: { 'Authorization': `Bearer ${token}` }
+        });
+        if (!res.ok) {
+            container.innerHTML = '<div class="review-empty-box">שגיאה בטעינת הדיווחים.</div>';
+            return;
+        }
+        const data = await res.json();
+        const reports = data.reports || [];
+        updateReportsBadge(data.total ?? reports.length);
+
+        if (reports.length === 0) {
+            container.innerHTML = '<div class="review-empty-box">אין דיווחים פתוחים כרגע.</div>';
+            return;
+        }
+
+        container.innerHTML = '';
+        reports.forEach(rep => {
+            const card = document.createElement('div');
+            card.className = 'review-request-card';
+            card.style.borderRightColor = '#c0392b';
+            const dt = rep.created_at
+                ? new Date(rep.created_at).toLocaleString('he-IL', { dateStyle: 'short', timeStyle: 'short' })
+                : '';
+
+            card.innerHTML = `
+                <div class="review-card-header" style="margin-bottom:12px; padding-bottom:10px;">
+                    <div>
+                        <h3 style="margin:0 0 4px 0; font-family:'Heebo',sans-serif; -webkit-text-stroke:0;">${escapeHtml(rep.recipe_title)}</h3>
+                        <div class="review-card-meta">
+                            מאת ${escapeHtml(rep.recipe_owner)} · דווח ע"י <strong>${escapeHtml(rep.reporter_name)}</strong> · ${dt}
+                        </div>
+                    </div>
+                    <button type="button" class="action-btn btn-view" onclick="window.open('/views/view-recipe.html?id=${rep.recipe_id}', '_blank')">צפה במתכון ↗</button>
+                </div>
+                <p style="margin:0 0 14px 0; font-size:0.95rem;"><strong>סיבת הדיווח:</strong> ${escapeHtml(rep.reason)}</p>
+                <div class="admin-row-actions">
+                    <button type="button" class="action-btn btn-danger rep-unpublish-btn">העבר מתכון לפרטי וסגור דיווח</button>
+                    <button type="button" class="action-btn btn-unpublish rep-dismiss-btn">דחה דיווח (השאר ציבורי)</button>
+                </div>
+            `;
+
+            const unpubBtn = card.querySelector('.rep-unpublish-btn');
+            const dismissBtn = card.querySelector('.rep-dismiss-btn');
+
+            const handleResolve = async (action, activeBtn, otherBtn) => {
+                setButtonLoading(activeBtn, true, 'מעדכן...');
+                if (otherBtn) otherBtn.disabled = true;
+                try {
+                    const r = await fetch(`${API_BASE}/admin/reports/${rep.id}/resolve`, {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'Authorization': `Bearer ${token}`
+                        },
+                        body: JSON.stringify({ action })
+                    });
+                    const d = await r.json().catch(() => ({}));
+                    if (r.ok) {
+                        showToast(d.message || 'הדיווח עודכן');
+                        collapseAndRemove(card);
+                        setTimeout(() => loadAdminReports(), 260);
+                    } else {
+                        showErrorToast(d.detail || 'שגיאה בעדכון הדיווח');
+                        setButtonLoading(activeBtn, false);
+                        if (otherBtn) otherBtn.disabled = false;
+                    }
+                } catch {
+                    showErrorToast('שגיאת רשת');
+                    setButtonLoading(activeBtn, false);
+                    if (otherBtn) otherBtn.disabled = false;
+                }
+            };
+
+            unpubBtn.addEventListener('click', () => handleResolve('unpublish', unpubBtn, dismissBtn));
+            dismissBtn.addEventListener('click', () => handleResolve('dismiss', dismissBtn, unpubBtn));
+            container.appendChild(card);
+        });
+    } catch {
+        container.innerHTML = '<div class="review-empty-box">שגיאת רשת בטעינת הדיווחים.</div>';
+    }
+}
+
+async function loadAdminFlagsAndAnalytics() {
+    const token = localStorage.getItem('token');
+    const flagsBox = document.getElementById('admin-flags-list');
+    const statsGrid = document.getElementById('admin-analytics-grid');
+    if (!flagsBox || !statsGrid) return;
+
+    flagsBox.innerHTML = '<div class="review-empty-box">טוען מתגים...</div>';
+    statsGrid.innerHTML = '';
+
+    try {
+        const [flagsRes, statsRes] = await Promise.all([
+            fetch(`${API_BASE}/admin/flags`, { headers: { 'Authorization': `Bearer ${token}` } }),
+            fetch(`${API_BASE}/admin/analytics`, { headers: { 'Authorization': `Bearer ${token}` } })
+        ]);
+
+        if (flagsRes.ok) {
+            const flags = await flagsRes.json();
+            flagsBox.innerHTML = '';
+            flags.forEach(flag => {
+                const row = document.createElement('div');
+                row.className = 'review-request-card';
+                row.style.cssText = 'padding:14px 18px; margin:0; border-right-color:' + (flag.enabled ? '#27ae60' : '#95a5a6') + '; display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap;';
+                row.innerHTML = `
+                    <div>
+                        <strong>${escapeHtml(flag.description)}</strong>
+                        <div style="font-size:0.8rem; color:#666;"><code>${escapeHtml(flag.key)}</code></div>
+                    </div>
+                    <button type="button" class="action-btn ${flag.enabled ? 'btn-publish' : 'btn-unpublish'} flag-toggle-btn">
+                        ${flag.enabled ? 'פעיל ✓ (לחץ להשהות)' : 'מושהה (לחץ להפעיל)'}
+                    </button>
+                `;
+                const btn = row.querySelector('.flag-toggle-btn');
+                btn.addEventListener('click', async () => {
+                    setButtonLoading(btn, true, 'מעדכן...');
+                    try {
+                        const up = await fetch(`${API_BASE}/admin/flags/${encodeURIComponent(flag.key)}`, {
+                            method: 'PATCH',
+                            headers: {
+                                'Content-Type': 'application/json',
+                                'Authorization': `Bearer ${token}`
+                            },
+                            body: JSON.stringify({ enabled: !flag.enabled })
+                        });
+                        if (up.ok) {
+                            showToast(!flag.enabled ? 'הפיצ\'ר הופעל' : 'הפיצ\'ר הושהה');
+                            loadAdminFlagsAndAnalytics();
+                        } else {
+                            showErrorToast('שגיאה בעדכון המתג');
+                            setButtonLoading(btn, false);
+                        }
+                    } catch {
+                        showErrorToast('שגיאת רשת');
+                        setButtonLoading(btn, false);
+                    }
+                });
+                flagsBox.appendChild(row);
+            });
+        }
+
+        if (statsRes.ok) {
+            const stats = await statsRes.json();
+            const cards = [
+                { label: 'סה"כ משתמשים', value: stats.totals?.users ?? 0 },
+                { label: 'סה"כ מתכונים', value: stats.totals?.recipes ?? 0 },
+                { label: 'מתכונים ציבוריים', value: stats.totals?.public_recipes ?? 0 },
+                { label: 'ממתינים לאישור', value: stats.totals?.pending_requests ?? 0 },
+                { label: 'סריקות AI (7 ימים)', value: `${stats.last_7_days?.scan_succeeded ?? 0} / ${stats.last_7_days?.scan_started ?? 0}` },
+                { label: 'מתכונים חדשים (7 ימים)', value: stats.last_7_days?.recipe_created ?? 0 },
+                { label: 'בקשות פרסום (30 ימים)', value: stats.last_30_days?.public_requested ?? 0 },
+                { label: 'דיווחים פתוחים', value: stats.totals?.open_reports ?? 0 }
+            ];
+            statsGrid.innerHTML = cards.map(c => `
+                <div class="review-request-card" style="padding:16px; margin:0; border-right:3px solid var(--color-dark); text-align:center;">
+                    <div style="font-size:1.6rem; font-weight:800; color:var(--color-dark);">${escapeHtml(String(c.value))}</div>
+                    <div style="font-size:0.84rem; color:#555; margin-top:4px;">${escapeHtml(c.label)}</div>
+                </div>
+            `).join('');
+        }
+    } catch {
+        flagsBox.innerHTML = '<div class="review-empty-box">שגיאת רשת בטעינת ההגדרות.</div>';
+    }
 }
 
 function updatePendingBadge(count) {

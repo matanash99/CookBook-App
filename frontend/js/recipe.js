@@ -4,9 +4,12 @@ import { mountRecipeScanner } from './scanner.js';
 import {
     appendIngredientRow,
     appendInstructionRow,
+    cacheRecipeDetail,
     compressDishImage,
     escapeHtml,
     flashToast,
+    getCachedRecipeDetail,
+    getOfflineBannerHTML,
     getVisibilityBadgeHTML,
     setButtonLoading,
     setupPublicRequestCheckbox,
@@ -33,21 +36,40 @@ export async function loadSingleRecipe() {
     }).catch(e => console.error(e));
 
     try {
-        const response = await fetch(`${API_BASE}/recipes/${recipeId}${shareQuery}`, {
-            headers: authHeaders
-        });
+        let recipe = null;
+        let loadedOffline = false;
+        try {
+            const response = await fetch(`${API_BASE}/recipes/${recipeId}${shareQuery}`, {
+                headers: authHeaders
+            });
 
-        if (response.status === 403 || response.status === 404) {
-            const errData = await response.json().catch(() => ({}));
-            document.getElementById('view-title').innerText =
-                response.status === 403 ? 'מתכון אישי 🔒' : 'המתכון לא נמצא';
-            document.getElementById('view-category').innerText =
-                errData.detail || 'אין לך הרשאה לצפות במתכון זה.';
-            return;
+            if (response.status === 403 || response.status === 404) {
+                const errData = await response.json().catch(() => ({}));
+                document.getElementById('view-title').innerText =
+                    response.status === 403 ? 'מתכון אישי 🔒' : 'המתכון לא נמצא';
+                document.getElementById('view-category').innerText =
+                    errData.detail || 'אין לך הרשאה לצפות במתכון זה.';
+                return;
+            }
+            if (!response.ok) return;
+            recipe = await response.json();
+            cacheRecipeDetail(recipe);
+        } catch (netErr) {
+            const cached = getCachedRecipeDetail(recipeId);
+            if (cached) {
+                recipe = cached;
+                loadedOffline = true;
+            } else {
+                throw netErr;
+            }
         }
-        if (!response.ok) return;
 
-        const recipe = await response.json();
+        if (loadedOffline) {
+            const detailBox = document.getElementById('recipe-detail');
+            if (detailBox && !detailBox.querySelector('.offline-cooking-banner')) {
+                detailBox.insertAdjacentHTML('afterbegin', getOfflineBannerHTML());
+            }
+        }
 
         document.getElementById('view-title').innerText = recipe.title;
         document.getElementById('view-category').innerText = recipe.category;
@@ -327,6 +349,79 @@ export async function loadSingleRecipe() {
             dangerWrap.className = 'action-buttons-danger-sep';
             dangerWrap.appendChild(delBtn);
             actionButtons.appendChild(dangerWrap);
+        }
+
+        if (!isOwner && recipe.visibility === 'public') {
+            const reportBtn = document.createElement('button');
+            reportBtn.className = 'recipe-action-pill pill-neutral';
+            reportBtn.innerHTML = `<span class="material-symbols-outlined" aria-hidden="true">flag</span><span>דווח על בעיה</span>`;
+            reportBtn.onclick = () => {
+                let box = document.getElementById('recipe-report-box');
+                if (box) {
+                    box.style.display = box.style.display === 'none' ? 'block' : 'none';
+                    return;
+                }
+                box = document.createElement('div');
+                box.id = 'recipe-report-box';
+                box.className = 'report-inline-box';
+                box.innerHTML = `
+                    <strong style="display:block; margin-bottom:8px;">דיווח על בעיה במתכון ציבורי</strong>
+                    <div style="display:flex; flex-wrap:wrap; gap:6px; margin-bottom:10px;">
+                        <button type="button" class="recipe-action-pill pill-neutral report-chip" data-reason="מתכון חסר או שבור">מתכון חסר / שבור</button>
+                        <button type="button" class="recipe-action-pill pill-neutral report-chip" data-reason="תוכן לא מתאים">תוכן לא מתאים</button>
+                        <button type="button" class="recipe-action-pill pill-neutral report-chip" data-reason="כפילות במאגר">כפילות במאגר</button>
+                    </div>
+                    <input type="text" id="report-reason-input" aria-label="סיבת הדיווח" maxlength="300" placeholder="פרט בקצרה מה הבעיה במתכון...">
+                    <div style="display:flex; gap:8px; margin-top:8px;">
+                        <button type="button" id="submit-report-btn" class="recipe-action-pill pill-danger">שלח דיווח למנהל</button>
+                        <button type="button" id="cancel-report-btn" class="recipe-action-pill pill-neutral">ביטול</button>
+                    </div>
+                `;
+                actionButtons.insertAdjacentElement('afterend', box);
+
+                const reasonInput = box.querySelector('#report-reason-input');
+                box.querySelectorAll('.report-chip').forEach(chip => {
+                    chip.addEventListener('click', () => {
+                        reasonInput.value = chip.dataset.reason || '';
+                        reasonInput.focus();
+                    });
+                });
+                box.querySelector('#cancel-report-btn').addEventListener('click', () => {
+                    box.style.display = 'none';
+                });
+                box.querySelector('#submit-report-btn').addEventListener('click', async (ev) => {
+                    const submitBtn = ev.currentTarget;
+                    const reason = reasonInput.value.trim();
+                    if (reason.length < 3) {
+                        showErrorToast('נא לבחור או לכתוב סיבה קצרה לדיווח.');
+                        return;
+                    }
+                    setButtonLoading(submitBtn, true, 'שולח דיווח...');
+                    try {
+                        const res = await fetch(`${API_BASE}/recipes/${recipeId}/report`, {
+                            method: 'POST',
+                            headers: {
+                                'Content-Type': 'application/json',
+                                'Authorization': `Bearer ${token}`
+                            },
+                            body: JSON.stringify({ reason })
+                        });
+                        const data = await res.json().catch(() => ({}));
+                        if (res.ok) {
+                            showToast(data.message || 'הדיווח נשלח לבדיקת מנהל המערכת.');
+                            box.remove();
+                            reportBtn.disabled = true;
+                        } else {
+                            showErrorToast(data.detail || 'שגיאה בשליחת הדיווח.');
+                            setButtonLoading(submitBtn, false);
+                        }
+                    } catch {
+                        showErrorToast('שגיאת תקשורת.');
+                        setButtonLoading(submitBtn, false);
+                    }
+                });
+            };
+            actionButtons.appendChild(reportBtn);
         }
     } catch (e) { console.error(e); }
 }

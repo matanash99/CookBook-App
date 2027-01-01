@@ -81,6 +81,14 @@ export function setupAuth() {
     const isAdmin = localStorage.getItem('is_admin') === 'true';
     const path = window.location.pathname;
     const isLoginPage = path.includes('login.html');
+    const isPublicBrowsePage = (
+        path === '/'
+        || path.endsWith('/')
+        || path.includes('index.html')
+        || path.includes('view-recipe.html')
+        || path.includes('top10.html')
+        || path.includes('recent.html')
+    );
     const isPublicStaticPage = (
         path.includes('accessibility.html')
         || path.includes('privacy.html')
@@ -89,12 +97,16 @@ export function setupAuth() {
         || document.body?.dataset?.page === '404'
         || Boolean(document.getElementById('not-found-page'))
     );
-    const isSharedRecipeLink = path.includes('view-recipe.html') && window.location.search.includes('share=');
 
-    if (!token && !isLoginPage && !isPublicStaticPage && !isSharedRecipeLink) {
+    if (!token && !isLoginPage && !isPublicStaticPage && !isPublicBrowsePage) {
         const nextUrl = encodeURIComponent(window.location.pathname + window.location.search);
         window.location.href = `/views/login.html?next=${nextUrl}`;
         return;
+    }
+
+    const guestBanner = document.getElementById('guest-welcome-banner');
+    if (guestBanner) {
+        guestBanner.style.display = token ? 'none' : 'flex';
     }
 
     const logoutBtn = document.querySelector('.logout-btn');
@@ -266,23 +278,106 @@ function setupAuthForms() {
 
     // Tab switching
     const tabButtons = document.querySelectorAll('[data-auth-tab]');
+    const showAuthPanel = (panelId) => {
+        document.querySelectorAll('.auth-panel').forEach(panel => {
+            panel.classList.toggle('active', panel.id === panelId);
+        });
+        tabButtons.forEach(b => {
+            const isTarget = b.getAttribute('data-auth-tab') === panelId;
+            b.classList.toggle('active', isTarget);
+            b.setAttribute('aria-selected', isTarget ? 'true' : 'false');
+        });
+        showAuthFeedback('');
+    };
+
     tabButtons.forEach(btn => {
         btn.addEventListener('click', () => {
-            const targetId = btn.getAttribute('data-auth-tab');
-            tabButtons.forEach(b => {
-                const isTarget = b === btn;
-                b.classList.toggle('active', isTarget);
-                b.setAttribute('aria-selected', isTarget ? 'true' : 'false');
-            });
-            document.querySelectorAll('.auth-panel').forEach(panel => {
-                panel.classList.toggle('active', panel.id === targetId);
-            });
-            showAuthFeedback('');
+            showAuthPanel(btn.getAttribute('data-auth-tab'));
         });
     });
 
     setupPasswordToggles();
     initGoogleSignInOnLoginPage();
+
+    // Forgot & Reset Password flows
+    const showForgotBtn = document.getElementById('show-forgot-pw-btn');
+    const backToLoginBtn = document.getElementById('back-to-login-btn');
+    const forgotForm = document.getElementById('forgot-password-form');
+    const resetForm = document.getElementById('reset-password-form');
+
+    showForgotBtn?.addEventListener('click', () => showAuthPanel('forgot-password-panel'));
+    backToLoginBtn?.addEventListener('click', () => showAuthPanel('login-panel'));
+
+    const urlParams = new URLSearchParams(window.location.search);
+    const resetTokenFromUrl = urlParams.get('reset_token');
+    if (resetTokenFromUrl && resetForm) {
+        showAuthPanel('reset-password-panel');
+    }
+
+    if (forgotForm) {
+        forgotForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            showAuthFeedback('');
+            const email = document.getElementById('forgot-email').value.trim().toLowerCase();
+            const submitBtn = document.getElementById('forgot-submit-btn');
+            if (!EMAIL_PATTERN.test(email)) {
+                return showAuthFeedback('נא להזין כתובת אימייל תקינה.');
+            }
+            try {
+                if (submitBtn) setButtonLoading(submitBtn, true, 'שולח קישור...');
+                const res = await fetch(`${API_BASE}/auth/forgot-password`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ email })
+                });
+                const data = await res.json().catch(() => ({}));
+                if (res.ok) {
+                    showAuthFeedback(data.message || 'אם כתובת האימייל רשומה, נשלח קישור לאיפוס סיסמה.', 'success');
+                    forgotForm.reset();
+                } else {
+                    showAuthFeedback(data.detail || 'שגיאה בשליחת קישור האיפוס.');
+                }
+            } catch {
+                showAuthFeedback('שגיאת תקשורת.');
+            } finally {
+                if (submitBtn) setButtonLoading(submitBtn, false);
+            }
+        });
+    }
+
+    if (resetForm) {
+        resetForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            showAuthFeedback('');
+            const newPassword = document.getElementById('reset-new-password').value;
+            const confirmPassword = document.getElementById('reset-confirm-password').value;
+            const submitBtn = document.getElementById('reset-submit-btn');
+
+            if (newPassword.length < 8) return showAuthFeedback('הסיסמה החדשה חייבת להכיל לפחות 8 תווים.');
+            if (newPassword !== confirmPassword) return showAuthFeedback('הסיסמאות אינן תואמות.');
+
+            try {
+                if (submitBtn) setButtonLoading(submitBtn, true, 'מעדכן סיסמה...');
+                const res = await fetch(`${API_BASE}/auth/reset-password`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ token: resetTokenFromUrl, new_password: newPassword })
+                });
+                const data = await res.json().catch(() => ({}));
+                if (res.ok) {
+                    window.history.replaceState({}, '', window.location.pathname);
+                    showAuthPanel('login-panel');
+                    showAuthFeedback(data.message || 'הסיסמה עודכנה בהצלחה! כעת ניתן להתחבר.', 'success');
+                } else {
+                    showAuthFeedback(data.detail || 'קישור איפוס הסיסמה פג תוקף או אינו תקין.');
+                }
+            } catch {
+                showAuthFeedback('שגיאת תקשורת.');
+            } finally {
+                if (submitBtn) setButtonLoading(submitBtn, false);
+            }
+        });
+    }
 
     if (registerForm) {
         registerForm.addEventListener('submit', async (e) => {

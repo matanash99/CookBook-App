@@ -31,6 +31,7 @@ jobs:
         run: |
           python backend/test_auth_and_validation.py
           python backend/test_hybrid_cookbook.py
+          python backend/test_plan2_features.py
           python backend/eval_ocr.py
 
       - name: Set up Node.js

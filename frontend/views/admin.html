@@ -211,8 +211,13 @@
                 <span>בקשות לפרסום</span>
                 <span id="pending-requests-badge" class="pending-count-pill" style="display: none;">0</span>
             </button>
+            <button class="admin-tab" data-target="reports-panel" id="admin-reports-tab-btn" role="tab" aria-selected="false" aria-controls="reports-panel">
+                <span>דיווחים</span>
+                <span id="open-reports-badge" class="pending-count-pill" style="display: none;">0</span>
+            </button>
             <button class="admin-tab" data-target="recipes-panel" id="admin-recipes-tab-btn" role="tab" aria-selected="false" aria-controls="recipes-panel">ניהול מתכונים</button>
             <button class="admin-tab" data-target="users-panel" id="admin-users-tab-btn" role="tab" aria-selected="false" aria-controls="users-panel">ניהול משתמשים</button>
+            <button class="admin-tab" data-target="settings-panel" id="admin-settings-tab-btn" role="tab" aria-selected="false" aria-controls="settings-panel">הגדרות וסטטיסטיקות</button>
         </div>
 
         <!-- PUBLIC REQUESTS REVIEW PANEL -->
@@ -225,6 +230,13 @@
             </div>
             <div id="admin-review-list">
                 <div class="review-empty-box" style="display:flex; align-items:center; justify-content:center; gap:10px;"><span class="loading-spinner" aria-hidden="true"></span><span>טוען בקשות לפרסום...</span></div>
+            </div>
+        </div>
+
+        <!-- CONTENT REPORTS PANEL -->
+        <div id="reports-panel" class="admin-panel" role="tabpanel" aria-labelledby="admin-reports-tab-btn">
+            <div id="admin-reports-list">
+                <div class="review-empty-box" style="display:flex; align-items:center; justify-content:center; gap:10px;"><span class="loading-spinner" aria-hidden="true"></span><span>טוען דיווחים...</span></div>
             </div>
         </div>
 
@@ -295,6 +307,18 @@
                     </tbody>
                 </table>
             </div>
+        </div>
+
+        <!-- FEATURE FLAGS & ANALYTICS PANEL -->
+        <div id="settings-panel" class="admin-panel" role="tabpanel" aria-labelledby="admin-settings-tab-btn">
+            <h2 style="margin-top:0; font-family:'Heebo',sans-serif; -webkit-text-stroke:0; font-size:1.25rem;">מתגי פיצ'רים (Feature Flags)</h2>
+            <p style="color:#555; font-family:'Heebo',sans-serif; -webkit-text-stroke:0; margin-top:0;">
+                הפעל או השהה יכולות בזמן אמת ללא צורך בפריסה מחדש.
+            </p>
+            <div id="admin-flags-list" style="display:flex; flex-direction:column; gap:10px; margin-bottom:28px;"></div>
+
+            <h2 style="font-family:'Heebo',sans-serif; -webkit-text-stroke:0; font-size:1.25rem;">סטטיסטיקות ושימוש (אנונימי)</h2>
+            <div id="admin-analytics-grid" style="display:grid; grid-template-columns:repeat(auto-fill, minmax(180px, 1fr)); gap:12px;"></div>
         </div>
         
     </main>

@@ -1,6 +1,6 @@
 import { API_BASE } from './config.js';
 import { saveAuthSession, renderNavbarGreeting } from './auth.js';
-import { flashToast, setButtonLoading, showConfirmToast, showErrorToast, showToast } from './utils.js';
+import { escapeHtml, flashToast, setButtonLoading, showConfirmToast, showErrorToast, showToast } from './utils.js';
 
 const EMAIL_PATTERN = /^[^@\s<>]+@[^@\s<>]+\.[^@\s<>]{2,}$/;
 
@@ -172,6 +172,7 @@ export async function loadProfilePage() {
 
         updateLiveAttributionPreview();
         setupGoogleAccountLinking(currentProfile, token);
+        setupCookbookExport(token);
         setupAccountDeletion(currentProfile, token);
     } catch (err) {
         console.error(err);
@@ -257,6 +258,92 @@ export async function loadProfilePage() {
                 showProfileBanner('שגיאת תקשורת: ' + err.message);
             } finally {
                 setButtonLoading(saveBtn, false);
+            }
+        });
+    }
+}
+
+function setupCookbookExport(token) {
+    const jsonBtn = document.getElementById('export-json-btn');
+    const printBtn = document.getElementById('export-print-btn');
+
+    const fetchExportData = async () => {
+        const res = await fetch(`${API_BASE}/users/me/export`, {
+            headers: { 'Authorization': `Bearer ${token}` }
+        });
+        if (!res.ok) throw new Error('שגיאה בייצוא הנתונים');
+        return await res.json();
+    };
+
+    if (jsonBtn && !jsonBtn.dataset.bound) {
+        jsonBtn.dataset.bound = '1';
+        jsonBtn.addEventListener('click', async () => {
+            setButtonLoading(jsonBtn, true, 'מכין גיבוי...');
+            try {
+                const data = await fetchExportData();
+                const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json;charset=utf-8' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                const dateStamp = new Date().toISOString().slice(0, 10);
+                a.href = url;
+                a.download = `my-cookbook-${dateStamp}.json`;
+                document.body.appendChild(a);
+                a.click();
+                a.remove();
+                URL.revokeObjectURL(url);
+                showToast('גיבוי ספר המתכונים ירד בהצלחה!');
+            } catch {
+                showErrorToast('שגיאה בהורדת הגיבוי.');
+            } finally {
+                setButtonLoading(jsonBtn, false);
+            }
+        });
+    }
+
+    if (printBtn && !printBtn.dataset.bound) {
+        printBtn.dataset.bound = '1';
+        printBtn.addEventListener('click', async () => {
+            setButtonLoading(printBtn, true, 'מכין להדפסה...');
+            try {
+                const data = await fetchExportData();
+                const owned = data.owned_recipes || [];
+                if (owned.length === 0) {
+                    showErrorToast('אין עדיין מתכונים אישיים לייצוא.');
+                    return;
+                }
+                const printWin = window.open('', '_blank');
+                if (!printWin) {
+                    showErrorToast('אנא אפשר פתיחת חלונות קופצים בדפדפן להדפסה.');
+                    return;
+                }
+                const recipesHtml = owned.map(r => `
+                    <article style="page-break-inside: avoid; border-bottom: 1px solid #ccc; padding: 18px 0; margin-bottom: 18px;">
+                        <h2 style="margin: 0 0 4px 0;">${escapeHtml(r.title)}</h2>
+                        <div style="color: #666; font-size: 0.9rem; margin-bottom: 12px;">קטגוריה: ${escapeHtml(r.category)}</div>
+                        <h3>מצרכים:</h3>
+                        <ul>${(r.ingredients || []).map(i => `<li>${escapeHtml(i.amount)} ${escapeHtml(i.item)}</li>`).join('')}</ul>
+                        <h3>הוראות הכנה:</h3>
+                        <ol>${(r.instructions || []).map(s => `<li>${escapeHtml(s)}</li>`).join('')}</ol>
+                    </article>
+                `).join('');
+
+                printWin.document.write(`
+                    <!DOCTYPE html><html lang="he" dir="rtl"><head><meta charset="UTF-8">
+                    <title>ספר המתכונים של ${escapeHtml(data.user?.public_name || '')}</title>
+                    <style>body{font-family:Heebo,Arial,sans-serif;max-width:760px;margin:24px auto;padding:0 18px;line-height:1.6;color:#1a1a1a;} h1{border-bottom:2px solid #1a1a1a;padding-bottom:8px;}</style>
+                    </head><body>
+                    <h1>ספר המתכונים של ${escapeHtml(data.user?.public_name || '')}</h1>
+                    <p style="color:#666;">סה"כ ${owned.length} מתכונים · הופק בתאריך ${new Date().toLocaleDateString('he-IL')}</p>
+                    ${recipesHtml}
+                    </body></html>
+                `);
+                printWin.document.close();
+                printWin.focus();
+                setTimeout(() => printWin.print(), 250);
+            } catch {
+                showErrorToast('שגיאה בהכנת ספר המתכונים להדפסה.');
+            } finally {
+                setButtonLoading(printBtn, false);
             }
         });
     }

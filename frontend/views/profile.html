@@ -90,6 +90,22 @@
                 <button type="submit" id="save-profile-btn" style="margin-top: 22px; background: #27ae60; border-color: #27ae60; border-radius: 6px;">שמור פרופיל</button>
             </form>
 
+            <!-- Personal Cookbook Export -->
+            <section class="export-cookbook-box">
+                <h3>ייצוא וגיבוי ספר המתכונים שלי</h3>
+                <p>הורד עותק מלא של כל המתכונים שלך כקובץ JSON לגיבוי אישי, או פתח גרסה מעוצבת להדפסה / שמירה כ-PDF.</p>
+                <div style="display: flex; flex-wrap: wrap; gap: 10px;">
+                    <button type="button" id="export-json-btn" class="recipe-action-pill pill-blue">
+                        <span class="material-symbols-outlined" aria-hidden="true">download</span>
+                        <span>הורד גיבוי JSON</span>
+                    </button>
+                    <button type="button" id="export-print-btn" class="recipe-action-pill pill-neutral">
+                        <span class="material-symbols-outlined" aria-hidden="true">print</span>
+                        <span>הדפס / שמור כ-PDF</span>
+                    </button>
+                </div>
+            </section>
+
             <!-- Separated Danger Zone: In-App Account & Data Deletion -->
             <section id="delete-account-section" class="danger-zone-box" style="display: none;">
                 <h3>מחיקת חשבון ונתונים</h3>
