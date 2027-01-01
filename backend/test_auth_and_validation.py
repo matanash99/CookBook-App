@@ -195,20 +195,33 @@ def run_tests():
         == 400
     )
 
-    # Dana uploads a public recipe -> attributed to 'המטבח של דנה', NEVER 'dana.chef@gmail.com'
+    # Dana uploads a recipe requesting public publication, Admin approves -> attributed to 'המטבח של דנה', NEVER 'dana.chef@gmail.com'
     dana_recipe = client.post(
         "/api/recipes",
         headers=bearer(dana_token),
         json={
             "title": "עוגת גבינה אפויה",
             "category": "עוגות ועוגיות",
-            "visibility": "public",
+            "request_public": True,
             "ingredients": [{"item": "גבינה לבנה", "weight_or_quantity": "750 גרם"}],
             "instructions": ["לערבב ולאפות שעה"],
         },
     )
     assert dana_recipe.status_code == 200, dana_recipe.text
     dana_recipe_id = dana_recipe.json()["recipe_id"]
+
+    admin_login_early = client.post(
+        "/api/login",
+        json={"identifier": "matan", "password": "MatanLegacy1!"},
+    )
+    assert admin_login_early.status_code == 200
+    admin_token_early = admin_login_early.json()["access_token"]
+    approve_dana = client.post(
+        f"/api/admin/recipes/{dana_recipe_id}/review",
+        headers=bearer(admin_token_early),
+        json={"action": "approve"},
+    )
+    assert approve_dana.status_code == 200
 
     pub_recipe = client.get(f"/api/recipes/{dana_recipe_id}").json()
     assert pub_recipe["owner_username"] == "המטבח של דנה"

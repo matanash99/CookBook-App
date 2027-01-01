@@ -16,6 +16,7 @@ SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 Base = declarative_base()
 
 VALID_VISIBILITIES = ("private", "unlisted", "public")
+VALID_PUBLIC_REQUEST_STATUSES = ("none", "pending", "approved", "rejected")
 
 saved_recipes_table = Table(
     'saved_recipes',
@@ -95,6 +96,9 @@ class Recipe(Base):
     image_url = Column(String, nullable=True)
     owner_id = Column(Integer, ForeignKey("users.id"))
     visibility = Column(String, default="private", nullable=False, index=True)
+    public_request_status = Column(String, default="none", nullable=False, index=True)
+    public_requested_at = Column(DateTime, nullable=True)
+    public_review_note = Column(String, nullable=True)
     share_token = Column(String, unique=True, nullable=True, index=True)
     parent_recipe_id = Column(Integer, ForeignKey("recipes.id", ondelete="SET NULL"), nullable=True, index=True)
 
@@ -131,6 +135,17 @@ def run_migrations(target_engine=engine):
             if "parent_recipe_id" not in existing_recipe_cols:
                 conn.execute(text("ALTER TABLE recipes ADD COLUMN parent_recipe_id INTEGER REFERENCES recipes(id)"))
                 conn.execute(text("CREATE INDEX IF NOT EXISTS ix_recipes_parent_recipe_id ON recipes (parent_recipe_id)"))
+
+            if "public_request_status" not in existing_recipe_cols:
+                conn.execute(text("ALTER TABLE recipes ADD COLUMN public_request_status VARCHAR NOT NULL DEFAULT 'none'"))
+                conn.execute(text("UPDATE recipes SET public_request_status = 'approved' WHERE visibility = 'public'"))
+                conn.execute(text("CREATE INDEX IF NOT EXISTS ix_recipes_public_request_status ON recipes (public_request_status)"))
+
+            if "public_requested_at" not in existing_recipe_cols:
+                conn.execute(text("ALTER TABLE recipes ADD COLUMN public_requested_at DATETIME"))
+
+            if "public_review_note" not in existing_recipe_cols:
+                conn.execute(text("ALTER TABLE recipes ADD COLUMN public_review_note VARCHAR"))
 
     # 2. Migrate users table & smartly backfill first/last names for existing legacy users
     if "users" in table_names:

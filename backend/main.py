@@ -1,4 +1,5 @@
 from collections import defaultdict, deque
+from datetime import datetime
 from fastapi import FastAPI, Depends, UploadFile, File, HTTPException, status, Request, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import RedirectResponse
@@ -313,10 +314,17 @@ class RecipeCreate(BaseModel):
     instructions: List[str]
     image_url: Optional[str] = None
     visibility: Optional[str] = None
+    request_public: Optional[bool] = None
 
 
 class VisibilityUpdate(BaseModel):
     visibility: str
+
+
+class AdminRecipeReviewRequest(BaseModel):
+    action: str
+    note: Optional[str] = None
+    category: Optional[str] = None
 
 
 class RecipeListResponse(BaseModel):
@@ -666,13 +674,26 @@ def create_recipe(
     current_user: User = Depends(get_current_user),
 ):
     title, category, cleaned_ingredients, cleaned_instructions = validate_and_clean_recipe_payload(recipe)
-    vis = normalize_visibility(recipe.visibility, default="private")
+
+    requested_vis = (recipe.visibility or "private").strip().lower()
+    if requested_vis == "public":
+        raise HTTPException(
+            status_code=403,
+            detail="כל מתכון מועלה תחילה כמתכון אישי. לפרסום במאגר הציבורי יש להגיש בקשה לאישור מנהל.",
+        )
+
+    vis = normalize_visibility(requested_vis, default="private")
+    wants_public = bool(recipe.request_public)
+
     db_recipe = Recipe(
         title=title,
         category=category,
         image_url=recipe.image_url,
         owner_id=current_user.id,
         visibility=vis,
+        public_request_status="pending" if wants_public else "none",
+        public_requested_at=datetime.utcnow() if wants_public else None,
+        public_review_note=None,
     )
     if vis == "unlisted":
         ensure_share_token(db_recipe, db)
@@ -692,6 +713,7 @@ def create_recipe(
         "message": "Recipe saved successfully!",
         "recipe_id": db_recipe.id,
         "visibility": db_recipe.visibility,
+        "public_request_status": db_recipe.public_request_status,
         "share_token": db_recipe.share_token,
     }
 
@@ -817,6 +839,7 @@ def get_recipe(
             }
 
     ordered_instructions = sorted(recipe.instructions, key=lambda inst: inst.step_number or 0)
+    raw_req_status = recipe.public_request_status or ("approved" if recipe.visibility == "public" else "none")
 
     return {
         "id": recipe.id,
@@ -825,6 +848,9 @@ def get_recipe(
         "owner_id": recipe.owner_id,
         "owner_username": recipe.owner.public_name if recipe.owner else None,
         "visibility": recipe.visibility or "public",
+        "public_request_status": raw_req_status if is_owner_or_admin else ("approved" if recipe.visibility == "public" else "none"),
+        "public_requested_at": recipe.public_requested_at if is_owner_or_admin else None,
+        "public_review_note": recipe.public_review_note if is_owner_or_admin else None,
         "share_token": expose_share_token,
         "parent_recipe_id": recipe.parent_recipe_id,
         "parent_recipe": parent_info,
@@ -850,14 +876,58 @@ def edit_recipe(
     if recipe.owner_id != current_user.id and not current_user.is_admin:
         raise HTTPException(status_code=403, detail="Not authorized to edit this recipe")
 
+    if (
+        recipe_update.visibility is not None
+        and recipe_update.visibility.strip().lower() == "public"
+        and not current_user.is_admin
+    ):
+        raise HTTPException(
+            status_code=403,
+            detail="פרסום למאגר הציבורי דורש הגשת בקשה ואישור מנהל",
+        )
+
     title, category, cleaned_ingredients, cleaned_instructions = validate_and_clean_recipe_payload(recipe_update)
     recipe.title = title
     recipe.category = category
 
-    if recipe_update.visibility is not None:
-        recipe.visibility = normalize_visibility(recipe_update.visibility)
-        if recipe.visibility == "unlisted":
-            ensure_share_token(recipe, db)
+    reapproval_required = False
+    was_public = recipe.visibility == "public"
+
+    if was_public and not current_user.is_admin:
+        # Non-admin editing an already-approved public recipe either makes it private or sends edits for re-approval
+        if recipe_update.visibility == "private" and recipe_update.request_public is False:
+            recipe.visibility = "private"
+            recipe.public_request_status = "none"
+            recipe.public_requested_at = None
+            recipe.public_review_note = None
+        else:
+            recipe.visibility = "private"
+            recipe.public_request_status = "pending"
+            recipe.public_requested_at = datetime.utcnow()
+            recipe.public_review_note = None
+            reapproval_required = True
+    else:
+        if recipe_update.visibility is not None:
+            recipe.visibility = normalize_visibility(recipe_update.visibility)
+            if recipe.visibility == "unlisted":
+                ensure_share_token(recipe, db)
+            elif recipe.visibility == "public" and current_user.is_admin:
+                recipe.public_request_status = "approved"
+                recipe.public_review_note = None
+            elif recipe.visibility == "private" and was_public:
+                recipe.public_request_status = "none"
+                recipe.public_requested_at = None
+                recipe.public_review_note = None
+
+        if recipe.visibility != "public":
+            if recipe_update.request_public is True:
+                if recipe.public_request_status != "pending":
+                    recipe.public_requested_at = datetime.utcnow()
+                recipe.public_request_status = "pending"
+                recipe.public_review_note = None
+            elif recipe_update.request_public is False and recipe.public_request_status == "pending":
+                recipe.public_request_status = "none"
+                recipe.public_requested_at = None
 
     if recipe_update.image_url is not None:
         recipe.image_url = recipe_update.image_url
@@ -875,7 +945,9 @@ def edit_recipe(
     return {
         "message": "Recipe updated successfully",
         "visibility": recipe.visibility,
+        "public_request_status": recipe.public_request_status,
         "share_token": recipe.share_token,
+        "reapproval_required": reapproval_required,
     }
 
 
@@ -893,16 +965,89 @@ def update_recipe_visibility(
     if recipe.owner_id != current_user.id and not current_user.is_admin:
         raise HTTPException(status_code=403, detail="Not authorized to update this recipe")
 
-    recipe.visibility = normalize_visibility(payload.visibility)
+    next_vis = normalize_visibility(payload.visibility)
+    if next_vis == "public":
+        raise HTTPException(
+            status_code=403,
+            detail="פרסום למאגר הציבורי דורש הגשת בקשה ואישור מנהל",
+        )
+
+    was_public = recipe.visibility == "public"
+    recipe.visibility = next_vis
     if recipe.visibility == "unlisted":
         ensure_share_token(recipe, db)
+
+    if was_public:
+        recipe.public_request_status = "none"
+        recipe.public_requested_at = None
+        recipe.public_review_note = None
 
     db.commit()
     return {
         "message": "Visibility updated",
         "recipe_id": recipe.id,
         "visibility": recipe.visibility,
+        "public_request_status": recipe.public_request_status,
         "share_token": recipe.share_token,
+    }
+
+
+@app.post("/api/recipes/{recipe_id}/public-request")
+def request_recipe_public(
+    recipe_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    recipe = db.query(Recipe).filter(Recipe.id == recipe_id).first()
+    if not recipe:
+        raise HTTPException(status_code=404, detail="Recipe not found")
+
+    if recipe.owner_id != current_user.id:
+        raise HTTPException(status_code=403, detail="רק בעל המתכון יכול להגיש בקשה לפרסום")
+
+    if recipe.visibility == "public":
+        raise HTTPException(status_code=400, detail="המתכון כבר מפורסם במאגר הציבורי")
+
+    recipe.public_request_status = "pending"
+    recipe.public_requested_at = datetime.utcnow()
+    recipe.public_review_note = None
+    db.commit()
+
+    return {
+        "message": "הבקשה לפרסום במאגר הציבורי נשלחה לאישור מנהל",
+        "recipe_id": recipe.id,
+        "visibility": recipe.visibility,
+        "public_request_status": recipe.public_request_status,
+        "public_requested_at": recipe.public_requested_at,
+    }
+
+
+@app.delete("/api/recipes/{recipe_id}/public-request")
+def cancel_recipe_public_request(
+    recipe_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    recipe = db.query(Recipe).filter(Recipe.id == recipe_id).first()
+    if not recipe:
+        raise HTTPException(status_code=404, detail="Recipe not found")
+
+    if recipe.owner_id != current_user.id and not current_user.is_admin:
+        raise HTTPException(status_code=403, detail="Not authorized to update this recipe")
+
+    if recipe.visibility == "public":
+        raise HTTPException(status_code=400, detail="המתכון כבר ציבורי. ניתן להעבירו למצב אישי.")
+
+    recipe.public_request_status = "none"
+    recipe.public_requested_at = None
+    recipe.public_review_note = None
+    db.commit()
+
+    return {
+        "message": "הבקשה לפרסום ציבורי בוטלה",
+        "recipe_id": recipe.id,
+        "visibility": recipe.visibility,
+        "public_request_status": recipe.public_request_status,
     }
 
 
@@ -1050,6 +1195,8 @@ def get_my_cookbook(db: Session = Depends(get_db), current_user: User = Depends(
                 "owner_id": r.owner_id,
                 "owner_username": current_user.public_name,
                 "visibility": r.visibility or "private",
+                "public_request_status": r.public_request_status or ("approved" if r.visibility == "public" else "none"),
+                "public_review_note": r.public_review_note,
                 "share_token": r.share_token,
                 "is_mine": True,
                 "is_saved": r.id in saved_ids,
@@ -1073,6 +1220,8 @@ def get_my_cookbook(db: Session = Depends(get_db), current_user: User = Depends(
                 "owner_id": r.owner_id,
                 "owner_username": r.owner.public_name if r.owner else None,
                 "visibility": r.visibility,
+                "public_request_status": "approved" if r.visibility == "public" else "none",
+                "public_review_note": None,
                 "share_token": r.share_token if r.visibility == "unlisted" else None,
                 "is_mine": False,
                 "is_saved": True,
@@ -1143,7 +1292,10 @@ def get_admin_recipes(
     if category and category != "all":
         query = query.filter(Recipe.category == category)
     if visibility and visibility != "all":
-        query = query.filter(Recipe.visibility == visibility)
+        if visibility == "pending_public":
+            query = query.filter(Recipe.public_request_status == "pending")
+        else:
+            query = query.filter(Recipe.visibility == visibility)
 
     if sort_by == "views":
         query = query.order_by(desc(Recipe.views) if order == "desc" else asc(Recipe.views))
@@ -1154,15 +1306,18 @@ def get_admin_recipes(
 
     total = query.count()
     recipes = query.offset(skip).limit(limit).all()
+    pending_requests_count = db.query(Recipe).filter(Recipe.public_request_status == "pending").count()
 
     return {
         "total": total,
+        "pending_requests_count": pending_requests_count,
         "recipes": [
             {
                 "id": r.id,
                 "title": r.title,
                 "category": r.category,
                 "visibility": r.visibility or "public",
+                "public_request_status": r.public_request_status or ("approved" if r.visibility == "public" else "none"),
                 "parent_recipe_id": r.parent_recipe_id,
                 "variations_count": len(r.variations) if r.variations is not None else 0,
                 "views": r.views,
@@ -1172,6 +1327,93 @@ def get_admin_recipes(
             for r in recipes
         ],
     }
+
+
+@app.get("/api/admin/public-requests")
+def get_admin_public_requests(
+    db: Session = Depends(get_db),
+    admin_user: User = Depends(get_admin_user),
+):
+    pending_recipes = (
+        db.query(Recipe)
+        .filter(Recipe.public_request_status == "pending")
+        .order_by(asc(Recipe.public_requested_at), asc(Recipe.id))
+        .all()
+    )
+
+    items = []
+    for r in pending_recipes:
+        ordered_instructions = sorted(r.instructions, key=lambda inst: inst.step_number or 0)
+        items.append(
+            {
+                "id": r.id,
+                "title": r.title,
+                "category": r.category,
+                "visibility": r.visibility or "private",
+                "public_request_status": r.public_request_status,
+                "public_requested_at": r.public_requested_at,
+                "created_at": r.created_at,
+                "owner_id": r.owner_id,
+                "owner": r.owner.public_name if r.owner else "Unknown",
+                "owner_email": r.owner.email if r.owner else None,
+                "image_url": r.image_url,
+                "ingredients": [{"item": i.item, "amount": i.amount} for i in r.ingredients],
+                "instructions": [inst.instruction_text for inst in ordered_instructions],
+            }
+        )
+
+    return {
+        "total": len(items),
+        "requests": items,
+    }
+
+
+@app.post("/api/admin/recipes/{recipe_id}/review")
+def admin_review_public_request(
+    recipe_id: int,
+    payload: AdminRecipeReviewRequest,
+    db: Session = Depends(get_db),
+    admin_user: User = Depends(get_admin_user),
+):
+    recipe = db.query(Recipe).filter(Recipe.id == recipe_id).first()
+    if not recipe:
+        raise HTTPException(status_code=404, detail="Recipe not found")
+
+    action = (payload.action or "").strip().lower()
+    if action == "approve":
+        if payload.category and payload.category.strip():
+            cleaned_cat = CONTROL_AND_TAG_RE.sub("", payload.category).strip()
+            if 0 < len(cleaned_cat) <= 60:
+                recipe.category = cleaned_cat
+
+        recipe.visibility = "public"
+        recipe.public_request_status = "approved"
+        recipe.public_review_note = None
+        db.commit()
+        return {
+            "message": "המתכון אושר ופורסם במאגר הציבורי",
+            "recipe_id": recipe.id,
+            "visibility": recipe.visibility,
+            "public_request_status": recipe.public_request_status,
+            "category": recipe.category,
+        }
+
+    if action == "reject":
+        cleaned_note = CONTROL_AND_TAG_RE.sub("", (payload.note or "")).strip()[:300] or None
+        if recipe.visibility == "public":
+            recipe.visibility = "private"
+        recipe.public_request_status = "rejected"
+        recipe.public_review_note = cleaned_note
+        db.commit()
+        return {
+            "message": "בקשת הפרסום נדחתה",
+            "recipe_id": recipe.id,
+            "visibility": recipe.visibility,
+            "public_request_status": recipe.public_request_status,
+            "public_review_note": recipe.public_review_note,
+        }
+
+    raise HTTPException(status_code=400, detail="פעולה לא תקינה (נדרש approve או reject)")
 
 
 @app.patch("/api/admin/recipes/{recipe_id}/visibility")
@@ -1189,11 +1431,20 @@ def admin_set_recipe_visibility(
     if recipe.visibility == "unlisted":
         ensure_share_token(recipe, db)
 
+    if recipe.visibility == "public":
+        recipe.public_request_status = "approved"
+        recipe.public_review_note = None
+    else:
+        recipe.public_request_status = "none"
+        recipe.public_requested_at = None
+        recipe.public_review_note = None
+
     db.commit()
     return {
         "message": "Recipe visibility updated by admin",
         "recipe_id": recipe.id,
         "visibility": recipe.visibility,
+        "public_request_status": recipe.public_request_status,
     }
 
 

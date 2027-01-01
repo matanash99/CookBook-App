@@ -164,8 +164,8 @@ def run_tests():
     assert any(r["id"] == priv_id and r["is_mine"] is False and r["is_saved"] is True for r in bob_cookbook)
     print("[PASS] 4. Unified Personal Cookbook combines owned & saved recipes")
 
-    # --- Test 5: Public recipe + Forking ('Make My Version') + Lineage ---
-    alice_pub = client.post(
+    # --- Test 5: Direct public upload blocked; Public Request -> Reject -> Re-request -> Approve -> Fork ---
+    direct_pub = client.post(
         "/api/recipes",
         headers=auth_header(alice_token),
         json={
@@ -176,8 +176,82 @@ def run_tests():
             "instructions": ["לאדות תרד", "להוסיף ביצים"],
         },
     )
-    assert alice_pub.status_code == 200
-    pub_id = alice_pub.json()["recipe_id"]
+    assert direct_pub.status_code == 403, "Direct public upload must be blocked (403)"
+    assert (
+        client.patch(
+            f"/api/recipes/{priv_id}/visibility",
+            headers=auth_header(alice_token),
+            json={"visibility": "public"},
+        ).status_code
+        == 403
+    ), "Direct user PATCH to public must be blocked (403)"
+
+    # Alice uploads a private recipe with request_public=True
+    alice_req = client.post(
+        "/api/recipes",
+        headers=auth_header(alice_token),
+        json={
+            "title": "שקשוקה ירוקה",
+            "category": "שונות",
+            "request_public": True,
+            "ingredients": [{"item": "תרד", "weight_or_quantity": "חבילה"}],
+            "instructions": ["לאדות תרד", "להוסיף ביצים"],
+        },
+    )
+    assert alice_req.status_code == 200, alice_req.text
+    pub_id = alice_req.json()["recipe_id"]
+    assert alice_req.json()["visibility"] == "private"
+    assert alice_req.json()["public_request_status"] == "pending"
+
+    # Must NOT appear in public feeds while pending
+    assert pub_id not in [r["id"] for r in client.get("/api/recipes").json()]
+
+    # Non-admin cannot access admin review endpoints
+    assert client.get("/api/admin/public-requests", headers=auth_header(alice_token)).status_code == 403
+    assert (
+        client.post(
+            f"/api/admin/recipes/{pub_id}/review",
+            headers=auth_header(alice_token),
+            json={"action": "approve"},
+        ).status_code
+        == 403
+    )
+
+    # Admin sees pending request in review queue
+    queue_res = client.get("/api/admin/public-requests", headers=auth_header(admin_token))
+    assert queue_res.status_code == 200
+    assert any(item["id"] == pub_id for item in queue_res.json()["requests"])
+
+    # Admin rejects with feedback note
+    rej_res = client.post(
+        f"/api/admin/recipes/{pub_id}/review",
+        headers=auth_header(admin_token),
+        json={"action": "reject", "note": "נא לציין כמה ביצים במתכון"},
+    )
+    assert rej_res.status_code == 200
+    assert rej_res.json()["visibility"] == "private"
+    assert rej_res.json()["public_request_status"] == "rejected"
+    assert pub_id not in [r["id"] for r in client.get("/api/recipes").json()]
+
+    # Alice sees rejection status & note on her recipe, then re-requests publication
+    alice_view_rej = client.get(f"/api/recipes/{pub_id}", headers=auth_header(alice_token)).json()
+    assert alice_view_rej["public_request_status"] == "rejected"
+    assert alice_view_rej["public_review_note"] == "נא לציין כמה ביצים במתכון"
+
+    rereq_res = client.post(f"/api/recipes/{pub_id}/public-request", headers=auth_header(alice_token))
+    assert rereq_res.status_code == 200
+    assert rereq_res.json()["public_request_status"] == "pending"
+
+    # Admin approves and adjusts category to 'ארוחת בוקר'
+    app_res = client.post(
+        f"/api/admin/recipes/{pub_id}/review",
+        headers=auth_header(admin_token),
+        json={"action": "approve", "category": "ארוחת בוקר"},
+    )
+    assert app_res.status_code == 200
+    assert app_res.json()["visibility"] == "public"
+    assert app_res.json()["public_request_status"] == "approved"
+    assert app_res.json()["category"] == "ארוחת בוקר"
     assert pub_id in [r["id"] for r in client.get("/api/recipes").json()]
 
     fork_res = client.post(f"/api/recipes/{pub_id}/fork", headers=auth_header(bob_token))
@@ -195,7 +269,34 @@ def run_tests():
     # Original public recipe now reports variations_count == 1
     orig_detail = client.get(f"/api/recipes/{pub_id}").json()
     assert orig_detail["variations_count"] == 1
-    print("[PASS] 5. Forking ('Make My Version') keeps adaptations private & tracks attribution")
+
+    # Non-admin editing an approved public recipe moves it back to pending re-approval
+    edit_pub = client.put(
+        f"/api/recipes/{pub_id}",
+        headers=auth_header(alice_token),
+        json={
+            "title": "שקשוקה ירוקה משודרגת",
+            "category": "ארוחת בוקר",
+            "request_public": True,
+            "ingredients": [{"item": "תרד", "weight_or_quantity": "חבילה"}, {"item": "ביצים", "weight_or_quantity": "4"}],
+            "instructions": ["לאדות תרד", "להוסיף 4 ביצים"],
+        },
+    )
+    assert edit_pub.status_code == 200
+    assert edit_pub.json()["reapproval_required"] is True
+    assert edit_pub.json()["visibility"] == "private"
+    assert edit_pub.json()["public_request_status"] == "pending"
+    assert pub_id not in [r["id"] for r in client.get("/api/recipes").json()]
+
+    # Admin re-approves after edit
+    reapp = client.post(
+        f"/api/admin/recipes/{pub_id}/review",
+        headers=auth_header(admin_token),
+        json={"action": "approve"},
+    )
+    assert reapp.status_code == 200
+    assert pub_id in [r["id"] for r in client.get("/api/recipes").json()]
+    print("[PASS] 5. Public request workflow (block direct public -> pending -> reject -> re-request -> approve -> edit re-approval -> fork)")
 
     # --- Test 6: Similar public title check (ignores private recipes!) ---
     sim_pub = client.get("/api/recipes/check-similar", params={"title": "עוגת שוקולד של סבתא"}).json()
