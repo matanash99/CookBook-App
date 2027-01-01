@@ -30,10 +30,14 @@ export function setupAdminDashboard() {
     const tabs = document.querySelectorAll('.admin-tab');
     tabs.forEach(tab => {
         tab.addEventListener('click', () => {
-            document.querySelectorAll('.admin-tab').forEach(t => t.classList.remove('active'));
+            document.querySelectorAll('.admin-tab').forEach(t => {
+                t.classList.remove('active');
+                t.setAttribute('aria-selected', 'false');
+            });
             document.querySelectorAll('.admin-panel').forEach(p => p.classList.remove('active'));
 
             tab.classList.add('active');
+            tab.setAttribute('aria-selected', 'true');
             document.getElementById(tab.dataset.target).classList.add('active');
 
             if (tab.dataset.target === 'users-panel') {
@@ -181,8 +185,8 @@ function renderPublicRequests(requests) {
                     </div>
                 </div>
                 <div class="review-category-box">
-                    <label style="font-size:0.88rem; font-weight:700;">קטגוריה:</label>
-                    <select class="review-cat-select">${catOptionsHtml}</select>
+                    <label style="font-size:0.88rem; font-weight:700;" for="review-cat-${req.id}">קטגוריה:</label>
+                    <select id="review-cat-${req.id}" class="review-cat-select" aria-label="קטגוריית המתכון">${catOptionsHtml}</select>
                     <button type="button" class="action-btn btn-view" onclick="window.open('/views/view-recipe.html?id=${req.id}', '_blank')">צפה בעמוד מלא ↗</button>
                 </div>
             </div>
@@ -202,7 +206,7 @@ function renderPublicRequests(requests) {
 
             <div class="review-actions-bar">
                 <button type="button" class="action-btn btn-publish review-approve-btn" style="padding: 9px 18px; font-size: 0.95rem;">✓ אשר ופרסם במאגר הציבורי</button>
-                <input type="text" class="review-reject-note" maxlength="300" placeholder="סיבת דחייה למעלה המתכון (אופציונלי, למשל: חסרות כמויות)...">
+                <input type="text" class="review-reject-note" maxlength="300" aria-label="סיבת דחייה למעלה המתכון (אופציונלי)" placeholder="סיבת דחייה למעלה המתכון (אופציונלי, למשל: חסרות כמויות)...">
                 <button type="button" class="action-btn btn-danger review-reject-btn" style="padding: 9px 16px; font-size: 0.95rem;">✕ דחה בקשה</button>
             </div>
         `;

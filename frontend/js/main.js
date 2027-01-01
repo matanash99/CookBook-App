@@ -1,3 +1,4 @@
+import { setupAccessibility } from './a11y.js';
 import { setupAuth } from './auth.js';
 import { setupUpload } from './upload.js';
 import { loadHomeRecipes } from './home.js';
@@ -10,7 +11,8 @@ import { loadProfilePage } from './profile.js';
 import { consumeFlashToast, setupMobileKeyboardUX } from './utils.js';
 
 document.addEventListener('DOMContentLoaded', () => {
-    // 1. Authentication Check, Top Nav & Mobile Keyboard/Navbar UX Setup
+    // 1. Accessibility, Authentication Check, Top Nav & Mobile Keyboard/Navbar UX Setup
+    setupAccessibility();
     setupAuth();
     setupMobileKeyboardUX();
     consumeFlashToast();

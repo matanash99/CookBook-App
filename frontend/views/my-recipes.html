@@ -42,7 +42,7 @@
             <h1>הספרייה שלי</h1>
             <p class="library-subtitle" id="library-subtitle">בחר קלסר מתכונים כדי להתחיל</p>
 
-            <div class="library-filter-bar" id="library-filter-bar">
+            <div class="library-filter-bar" id="library-filter-bar" role="group" aria-label="סינון מתכונים בספרייה">
                 <button type="button" class="library-filter-pill active" data-filter="all">הכל</button>
                 <button type="button" class="library-filter-pill" data-filter="mine">המתכונים שלי</button>
                 <button type="button" class="library-filter-pill" data-filter="saved">שמורים מהקהילה</button>
@@ -63,8 +63,8 @@
                 </button>
                 <h2 id="open-book-title">שם הקלסר</h2>
                 <div class="book-search-container">
-                    <span class="material-symbols-outlined">search</span>
-                    <input type="text" id="book-search" placeholder="חפש בקלסר...">
+                    <span class="material-symbols-outlined" aria-hidden="true">search</span>
+                    <input type="search" id="book-search" aria-label="חפש מתכון בקלסר" placeholder="חפש בקלסר...">
                 </div>
             </div>
 

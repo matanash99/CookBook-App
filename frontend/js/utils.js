@@ -80,10 +80,15 @@ export function showToast(message, typeOrOptions = 'default') {
     const toast = getOrCreateToastElement();
 
     toast.className = 'toast-notice';
+    toast.removeAttribute('aria-label');
     if (type === 'error') {
+        toast.setAttribute('role', 'alert');
+        toast.setAttribute('aria-live', 'assertive');
         toast.classList.add('toast-error');
-        toast.innerHTML = `<span class="material-symbols-outlined toast-icon">error</span><span>${escapeHtml(message)}</span>`;
+        toast.innerHTML = `<span class="material-symbols-outlined toast-icon" aria-hidden="true">error</span><span>${escapeHtml(message)}</span>`;
     } else {
+        toast.setAttribute('role', 'status');
+        toast.setAttribute('aria-live', 'polite');
         toast.innerHTML = `<span>${escapeHtml(message)}</span>`;
     }
 
@@ -104,10 +109,14 @@ export function showConfirmToast(message, {
     variant = 'default',
     timeoutMs = 10000
 } = {}) {
+    const previousFocusedEl = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     clearActiveToastState(false);
     const toast = getOrCreateToastElement();
 
     toast.className = 'toast-notice toast-confirm';
+    toast.setAttribute('role', 'alertdialog');
+    toast.setAttribute('aria-live', 'assertive');
+    toast.setAttribute('aria-label', message);
     if (variant === 'danger') {
         toast.classList.add('toast-confirm-danger');
     }
@@ -121,6 +130,9 @@ export function showConfirmToast(message, {
         </span>
     `;
     toast.classList.add('visible');
+
+    const confirmBtnEl = toast.querySelector('[data-toast-action="confirm"]');
+    confirmBtnEl?.focus({ preventScroll: true });
 
     return new Promise((resolve) => {
         let settled = false;
@@ -157,6 +169,9 @@ export function showConfirmToast(message, {
             }
             if (hidePill) {
                 toast.classList.remove('visible');
+                if (previousFocusedEl && document.contains(previousFocusedEl)) {
+                    previousFocusedEl.focus({ preventScroll: true });
+                }
             }
             resolve(Boolean(result));
         };
@@ -442,7 +457,16 @@ export function createRecipeCard(recipe, currentUserId) {
 
     const card = document.createElement('div');
     card.className = 'recipe-card';
+    card.tabIndex = 0;
+    card.setAttribute('role', 'button');
+    card.setAttribute('aria-label', `${recipe.title} — קטגוריה: ${recipe.category}${isMine ? ' (המתכון שלי)' : ''}`);
     card.onclick = () => goToRecipe(recipe.id);
+    card.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            goToRecipe(recipe.id);
+        }
+    });
     card.style.cursor = 'pointer';
     card.innerHTML = `
         ${myBadgeHTML}
@@ -464,6 +488,7 @@ export function appendIngredientRow(container, item = '', amount = '') {
     itemInput.className = 'ing-item';
     itemInput.required = true;
     itemInput.placeholder = 'מצרך';
+    itemInput.setAttribute('aria-label', 'שם המצרך');
     itemInput.value = item;
 
     const amountInput = document.createElement('input');
@@ -471,12 +496,14 @@ export function appendIngredientRow(container, item = '', amount = '') {
     amountInput.className = 'ing-amount';
     amountInput.required = true;
     amountInput.placeholder = 'כמות';
+    amountInput.setAttribute('aria-label', 'כמות המצרך');
     amountInput.value = amount;
 
     const removeBtn = document.createElement('button');
     removeBtn.type = 'button';
     removeBtn.className = 'remove-btn';
     removeBtn.textContent = 'X';
+    removeBtn.setAttribute('aria-label', 'הסר שורת מצרך');
     removeBtn.onclick = () => row.remove();
 
     row.append(itemInput, amountInput, removeBtn);
@@ -491,12 +518,14 @@ export function appendInstructionRow(container, text = '') {
     textarea.className = 'inst-text';
     textarea.required = true;
     textarea.placeholder = 'תאר את שלב ההכנה...';
+    textarea.setAttribute('aria-label', 'תיאור שלב ההכנה');
     textarea.value = text;
 
     const removeBtn = document.createElement('button');
     removeBtn.type = 'button';
     removeBtn.className = 'remove-btn';
     removeBtn.textContent = 'מחק שלב';
+    removeBtn.setAttribute('aria-label', 'מחק שלב הכנה');
     removeBtn.onclick = () => row.remove();
 
     row.append(textarea, removeBtn);

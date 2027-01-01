@@ -54,9 +54,9 @@ export function mountRecipeScanner(containerSelectorOrEl, {
             </label>
             <button type="button" class="scan-submit-btn">
                 <span class="scan-btn-text"></span>
-                <span class="material-symbols-outlined">memory</span>
+                <span class="material-symbols-outlined" aria-hidden="true">memory</span>
             </button>
-            <p class="scan-loading-msg"></p>
+            <p class="scan-loading-msg" role="status" aria-live="polite"></p>
         </div>
     `;
 

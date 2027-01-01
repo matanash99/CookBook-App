@@ -45,8 +45,8 @@
         <div id="magazine-home-view">
             <h1 style="text-align: center; margin-bottom: 20px;">מתכונים</h1>
             <div class="search-container" style="margin-bottom: 40px;">
-                <input type="text" id="global-search" placeholder="חפש מתכון בכל המאגר..." 
-                    style="width: 100%; padding: 18px; font-size: 1.2rem; border: 2px solid var(--color-dark); border-radius: 4px; outline: none; font-family: var(--font-sans); box-shadow: 0 4px 10px rgba(0,0,0,0.1);">
+                <input type="search" id="global-search" aria-label="חפש מתכון בכל המאגר" placeholder="חפש מתכון בכל המאגר..." 
+                    style="width: 100%; padding: 18px; font-size: 1.2rem; border: 2px solid var(--color-dark); border-radius: 4px; font-family: var(--font-sans); box-shadow: 0 4px 10px rgba(0,0,0,0.1);">
             </div>
             
             <div id="magazine-grid" style="display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 20px;">
@@ -72,8 +72,8 @@
             </div>
 
             <div class="search-container" style="margin-bottom: 30px;">
-                <input type="text" id="scoped-search" placeholder="חפש בקטגוריה זו..." 
-                    style="width: 100%; padding: 14px; font-size: 1.1rem; border: 1px solid var(--color-dark); border-radius: 2px; outline: none;">
+                <input type="search" id="scoped-search" aria-label="חפש מתכון בקטגוריה זו" placeholder="חפש בקטגוריה זו..." 
+                    style="width: 100%; padding: 14px; font-size: 1.1rem; border: 1px solid var(--color-dark); border-radius: 2px;">
             </div>
 
             <div id="filtered-recipes-list" class="recipe-grid"></div>

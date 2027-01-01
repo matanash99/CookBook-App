@@ -206,17 +206,17 @@
     <main id="admin-main" style="max-width: 1000px;">
         <h1 style="text-align: right; margin-bottom: 30px;">ניהול מערכת</h1>
         
-        <div class="admin-tabs">
-            <button class="admin-tab active" data-target="review-panel" id="admin-review-tab-btn">
+        <div class="admin-tabs" role="tablist" aria-label="לשוניות ניהול מערכת">
+            <button class="admin-tab active" data-target="review-panel" id="admin-review-tab-btn" role="tab" aria-selected="true" aria-controls="review-panel">
                 <span>בקשות לפרסום</span>
                 <span id="pending-requests-badge" class="pending-count-pill" style="display: none;">0</span>
             </button>
-            <button class="admin-tab" data-target="recipes-panel">ניהול מתכונים</button>
-            <button class="admin-tab" data-target="users-panel">ניהול משתמשים</button>
+            <button class="admin-tab" data-target="recipes-panel" id="admin-recipes-tab-btn" role="tab" aria-selected="false" aria-controls="recipes-panel">ניהול מתכונים</button>
+            <button class="admin-tab" data-target="users-panel" id="admin-users-tab-btn" role="tab" aria-selected="false" aria-controls="users-panel">ניהול משתמשים</button>
         </div>
 
         <!-- PUBLIC REQUESTS REVIEW PANEL -->
-        <div id="review-panel" class="admin-panel active">
+        <div id="review-panel" class="admin-panel active" role="tabpanel" aria-labelledby="admin-review-tab-btn">
             <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 16px;">
                 <p style="margin: 0; color: #555; font-family: 'Heebo', sans-serif; letter-spacing: 0.2px; -webkit-text-stroke: 0;">
                     מתכונים שמשתמשים ביקשו לפרסם במאגר הציבורי. אישור יפרסם את המתכון לכולם; דחייה תשאיר אותו בספרייה האישית של המשתמש.
@@ -229,21 +229,21 @@
         </div>
 
         <!-- RECIPES PANEL -->
-        <div id="recipes-panel" class="admin-panel">
+        <div id="recipes-panel" class="admin-panel" role="tabpanel" aria-labelledby="admin-recipes-tab-btn">
             <div class="admin-filters">
-                <input type="text" id="admin-search" placeholder="חיפוש מתכון (שם)...">
-                <select id="admin-category">
+                <input type="search" id="admin-search" aria-label="חיפוש מתכון לפי שם" placeholder="חיפוש מתכון (שם)...">
+                <select id="admin-category" aria-label="סינון לפי קטגוריה">
                     <option value="all">כל הקטגוריות</option>
                     <!-- Filled dynamically -->
                 </select>
-                <select id="admin-visibility">
+                <select id="admin-visibility" aria-label="סינון לפי סטטוס פרטיות">
                     <option value="all">כל הסטטוסים</option>
                     <option value="pending_public">⏳ ממתינים לאישור פרסום</option>
                     <option value="public">🌍 ציבורי בקהילה</option>
                     <option value="unlisted">🔗 שיתוף בקישור</option>
                     <option value="private">🔒 אישי</option>
                 </select>
-                <select id="admin-sort">
+                <select id="admin-sort" aria-label="מיון מתכונים">
                     <option value="created_at">תאריך יצירה</option>
                     <option value="views">פופולריות (צפיות)</option>
                     <option value="title">שם (א-ת)</option>
@@ -277,7 +277,7 @@
         </div>
 
         <!-- USERS PANEL -->
-        <div id="users-panel" class="admin-panel">
+        <div id="users-panel" class="admin-panel" role="tabpanel" aria-labelledby="admin-users-tab-btn">
             <div style="overflow-x: auto;">
                 <table>
                     <thead>

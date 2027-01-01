@@ -197,7 +197,6 @@
     flex-shrink: 0;
     transform-style: preserve-3d;
     cursor: pointer;
-    outline: none;
     -webkit-tap-highlight-color: transparent;
 }
 

@@ -474,9 +474,35 @@ function setupEventListeners() {
         renderPage();
     });
 
-    document.getElementById('page-dog-ear').addEventListener('click', () => {
-        if (currentPageIndex < currentRecipes.length) {
+    const dogEarEl = document.getElementById('page-dog-ear');
+    if (dogEarEl) {
+        dogEarEl.setAttribute('role', 'button');
+        dogEarEl.setAttribute('tabindex', '0');
+        dogEarEl.setAttribute('aria-label', 'עבור לעמוד הבא בקלסר');
+        dogEarEl.addEventListener('click', () => {
+            if (currentPageIndex < currentRecipes.length) {
+                turnPage(currentPageIndex + 1);
+            }
+        });
+        dogEarEl.addEventListener('keydown', (e) => {
+            if ((e.key === 'Enter' || e.key === ' ') && currentPageIndex < currentRecipes.length) {
+                e.preventDefault();
+                turnPage(currentPageIndex + 1);
+            }
+        });
+    }
+
+    // Allow Left/Right arrow page turning inside an open binder when not typing in search/inputs
+    document.addEventListener('keydown', (e) => {
+        if (!currentBinderCategory) return;
+        const activeTag = document.activeElement?.tagName;
+        if (activeTag === 'INPUT' || activeTag === 'TEXTAREA' || activeTag === 'SELECT') return;
+        if (e.key === 'ArrowLeft' && currentPageIndex < currentRecipes.length) {
+            e.preventDefault();
             turnPage(currentPageIndex + 1);
+        } else if (e.key === 'ArrowRight' && currentPageIndex > 0) {
+            e.preventDefault();
+            turnPage(currentPageIndex - 1);
         }
     });
 }
@@ -541,12 +567,15 @@ function openBinder(category, { initialPageIndex = 0, pushHistory = true } = {})
         ? initialPageIndex
         : 0;
 
-    document.getElementById('open-book-title').textContent = category;
+    const openTitleEl = document.getElementById('open-book-title');
+    openTitleEl.textContent = category;
     document.getElementById('book-search').value = '';
 
     document.getElementById('library-view').style.display = 'none';
     document.getElementById('open-book-view').style.display = 'block';
     window.scrollTo(0, 0);
+    openTitleEl.setAttribute('tabindex', '-1');
+    openTitleEl.focus({ preventScroll: true });
 
     if (pushHistory) {
         const url = new URL(window.location.href);
@@ -629,8 +658,8 @@ async function renderPage() {
         } else {
             currentRecipes.forEach((recipe, idx) => {
                 html += `
-                    <div class="toc-item" data-index="${idx + 1}">
-                        <span class="recipe-title" style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                    <div class="toc-item" role="button" tabindex="0" data-index="${idx + 1}" aria-label="${escapeHtml(recipe.title)}, עמוד ${idx + 1}">
+                        <span class="recipe-title" style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
                             <span>${escapeHtml(recipe.title)}</span>
                             ${renderTocBadges(recipe)}
                         </span>
@@ -641,10 +670,15 @@ async function renderPage() {
         }
         pageContent.innerHTML = html;
 
-        // Add click events to TOC items
+        // Add click and keyboard events to TOC items
         pageContent.querySelectorAll('.toc-item').forEach(item => {
-            item.addEventListener('click', () => {
-                turnPage(parseInt(item.getAttribute('data-index')));
+            const targetIdx = parseInt(item.getAttribute('data-index'), 10);
+            item.addEventListener('click', () => turnPage(targetIdx));
+            item.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    turnPage(targetIdx);
+                }
             });
         });
     } else {
@@ -702,7 +736,7 @@ async function renderPage() {
             `;
 
             if (fullRecipe.image_url) {
-                html += `<img src="${fullRecipe.image_url}" style="width: 100%; height: 250px; object-fit: cover; border-radius: 2px; margin-bottom: 30px;">`;
+                html += `<img src="${fullRecipe.image_url}" alt="${escapeHtml(fullRecipe.title)}" style="width: 100%; height: 250px; object-fit: cover; border-radius: 2px; margin-bottom: 30px;">`;
             }
 
             html += `
@@ -729,10 +763,24 @@ async function renderPage() {
                 </div>
 
                 <div id="binder-inline-actions" style="margin-top: 36px; display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; align-items: center;">
+                    ${currentPageIndex > 1
+                        ? `<button type="button" class="recipe-action-pill pill-neutral" id="binder-prev-recipe-btn">
+                               <span class="material-symbols-outlined" aria-hidden="true">chevron_right</span>
+                               <span>עמוד קודם</span>
+                           </button>`
+                        : ''
+                    }
                     <button type="button" class="recipe-action-pill pill-neutral" id="binder-toc-btn">
-                        <span class="material-symbols-outlined">list</span>
+                        <span class="material-symbols-outlined" aria-hidden="true">list</span>
                         <span>חזור לתוכן העניינים</span>
                     </button>
+                    ${currentPageIndex < currentRecipes.length
+                        ? `<button type="button" class="recipe-action-pill pill-neutral" id="binder-next-recipe-btn">
+                               <span>עמוד הבא</span>
+                               <span class="material-symbols-outlined" aria-hidden="true">chevron_left</span>
+                           </button>`
+                        : ''
+                    }
                     ${isMine
                         ? `<button type="button" class="recipe-action-pill pill-amber" id="binder-edit-btn">
                                <span class="material-symbols-outlined">edit</span>
@@ -760,6 +808,8 @@ async function renderPage() {
             pageContent.innerHTML = html;
 
             pageContent.querySelector('#binder-toc-btn')?.addEventListener('click', () => turnPage(0));
+            pageContent.querySelector('#binder-prev-recipe-btn')?.addEventListener('click', () => turnPage(currentPageIndex - 1));
+            pageContent.querySelector('#binder-next-recipe-btn')?.addEventListener('click', () => turnPage(currentPageIndex + 1));
 
             pageContent.querySelector('#binder-edit-btn')?.addEventListener('click', () => {
                 window.location.href = `/views/edit-recipe.html?id=${fullRecipe.id}`;

@@ -75,7 +75,7 @@ body {
 }
 
 /* Allow text selection where it matters */
-input, textarea, #recipe-detail {
+input, textarea, main, .binder-page, #recipe-detail {
     -webkit-user-select: auto;
     -moz-user-select: auto;
     -ms-user-select: auto;
@@ -677,7 +677,23 @@ main h1 {
 }
 
 .scan-file-input {
-    display: none;
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border: 0;
+    opacity: 0;
+}
+
+.scan-file-input:focus-visible + .scan-picker-label {
+    outline: 3px solid #1565c0;
+    outline-offset: 3px;
+    background-color: rgba(21, 101, 192, 0.08);
 }
 
 .scan-picker-label {
@@ -1550,4 +1566,489 @@ main h1 {
     font-size: 0.92rem;
     color: #5c3d00;
     line-height: 1.45;
+}
+
+/* =========================================
+   Accessibility (ת"י 5568 / WCAG 2.1 AA / NVDA)
+   ========================================= */
+.sr-only {
+    position: absolute !important;
+    width: 1px !important;
+    height: 1px !important;
+    padding: 0 !important;
+    margin: -1px !important;
+    overflow: hidden !important;
+    clip: rect(0, 0, 0, 0) !important;
+    clip-path: inset(50%) !important;
+    white-space: nowrap !important;
+    border: 0 !important;
+}
+
+/* Clear High-Contrast Keyboard Focus Ring */
+a:focus-visible,
+button:focus-visible,
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible,
+summary:focus-visible,
+[role="button"]:focus-visible,
+[role="tab"]:focus-visible,
+[tabindex="0"]:focus-visible {
+    outline: 3px solid #1565c0 !important;
+    outline-offset: 2px !important;
+}
+
+/* Skip to Main Content Link */
+.skip-to-content-link {
+    position: fixed;
+    top: -120px;
+    right: 16px;
+    z-index: 100002;
+    background: #1a1a1a;
+    color: #ffffff !important;
+    padding: 10px 18px;
+    border-radius: 8px;
+    font-family: 'Heebo', sans-serif;
+    letter-spacing: 0.2px;
+    -webkit-text-stroke: 0;
+    font-size: 0.95rem;
+    font-weight: 700;
+    text-decoration: none;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.3);
+    transition: top 0.15s ease;
+}
+
+.skip-to-content-link:focus {
+    top: 12px;
+}
+
+/* Site Footer Accessibility Statement Link */
+.site-a11y-footer {
+    text-align: center;
+    padding: 14px 16px 24px;
+    font-family: 'Heebo', sans-serif;
+    letter-spacing: 0.2px;
+    -webkit-text-stroke: 0;
+    font-size: 0.85rem;
+}
+
+.site-a11y-footer-link {
+    color: #4a4a4a;
+    text-decoration: underline;
+    font-weight: 600;
+}
+
+.site-a11y-footer-link:hover {
+    color: var(--color-accent);
+}
+
+/* Floating Accessibility Widget */
+.a11y-widget-root {
+    position: fixed;
+    left: 16px;
+    bottom: 20px;
+    z-index: 100001;
+    font-family: 'Heebo', sans-serif;
+    letter-spacing: 0.2px;
+    -webkit-text-stroke: 0;
+}
+
+@media (max-width: 768px) {
+    .a11y-widget-root {
+        left: 12px;
+        bottom: calc(82px + var(--keyboard-offset, 0px));
+    }
+}
+
+.a11y-widget-toggle {
+    position: relative;
+    width: 44px !important;
+    height: 44px !important;
+    padding: 0 !important;
+    border-radius: 50% !important;
+    background: #1565c0 !important;
+    color: #ffffff !important;
+    border: 2px solid #ffffff !important;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.26);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+}
+
+.a11y-widget-toggle:hover {
+    background: #0d47a1 !important;
+}
+
+.a11y-widget-toggle .material-symbols-outlined {
+    font-size: 24px;
+}
+
+.a11y-active-dot {
+    display: none;
+    position: absolute;
+    top: -2px;
+    right: -2px;
+    width: 11px;
+    height: 11px;
+    border-radius: 50%;
+    background: #ffca28;
+    border: 2px solid #ffffff;
+}
+
+.a11y-widget-panel {
+    position: absolute;
+    left: 0;
+    bottom: 54px;
+    width: 290px;
+    max-width: calc(100vw - 24px);
+    background: #ffffff;
+    color: #1a1a1a;
+    border: 1px solid #cfd8dc;
+    border-radius: 12px;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.22);
+    padding: 14px;
+    box-sizing: border-box;
+    font-size: 14px;
+}
+
+.a11y-panel-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    border-bottom: 1px solid #eceff1;
+    padding-bottom: 10px;
+    margin-bottom: 10px;
+}
+
+.a11y-panel-title {
+    margin: 0;
+    font-family: 'Heebo', sans-serif !important;
+    -webkit-text-stroke: 0 !important;
+    letter-spacing: 0.2px !important;
+    font-size: 16px !important;
+    font-weight: 700;
+    color: #1a1a1a;
+}
+
+.a11y-panel-close {
+    width: 30px !important;
+    height: 30px !important;
+    padding: 0 !important;
+    border-radius: 6px !important;
+    background: #f1f3f5 !important;
+    color: #1a1a1a !important;
+    border: 1px solid #dcdcdc !important;
+    font-size: 14px !important;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.a11y-panel-body {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+}
+
+.a11y-control-group {
+    background: #f8f9fa;
+    border: 1px solid #e9ecef;
+    border-radius: 8px;
+    padding: 8px 10px;
+}
+
+.a11y-group-label {
+    display: block;
+    font-size: 12.5px;
+    font-weight: 700;
+    margin-bottom: 6px;
+    color: #37474f;
+}
+
+.a11y-scale-row {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 6px;
+}
+
+.a11y-scale-btn {
+    padding: 6px 4px !important;
+    border-radius: 6px !important;
+    background: #ffffff !important;
+    color: #1a1a1a !important;
+    border: 1px solid #cfd8dc !important;
+    font-size: 13px !important;
+    font-weight: 600 !important;
+}
+
+.a11y-scale-btn.active {
+    background: #1565c0 !important;
+    color: #ffffff !important;
+    border-color: #1565c0 !important;
+}
+
+.a11y-option-btn {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 9px;
+    width: 100%;
+    padding: 8px 11px !important;
+    border-radius: 8px !important;
+    background: #f8f9fa !important;
+    color: #1a1a1a !important;
+    border: 1px solid #e2e6ea !important;
+    font-size: 13.5px !important;
+    font-weight: 600 !important;
+    text-align: right;
+}
+
+.a11y-option-btn:hover {
+    background: #eef2f6 !important;
+}
+
+.a11y-option-btn.active {
+    background: #e3f2fd !important;
+    color: #0d47a1 !important;
+    border-color: #1565c0 !important;
+}
+
+.a11y-option-btn .material-symbols-outlined {
+    font-size: 19px;
+}
+
+.a11y-panel-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    border-top: 1px solid #eceff1;
+    margin-top: 10px;
+    padding-top: 10px;
+}
+
+.a11y-reset-btn {
+    width: auto !important;
+    padding: 6px 12px !important;
+    border-radius: 6px !important;
+    background: #eceff1 !important;
+    color: #37474f !important;
+    border: 1px solid #cfd8dc !important;
+    font-size: 12.5px !important;
+}
+
+.a11y-statement-link {
+    font-size: 12.5px;
+    font-weight: 700;
+    color: #1565c0;
+    text-decoration: underline;
+}
+
+/* Accessibility Statement Page */
+.a11y-statement-card {
+    max-width: 760px;
+    margin: 24px auto;
+    padding: 32px;
+    background: #ffffff;
+    border: 1px solid rgba(0, 0, 0, 0.12);
+    border-radius: 12px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.06);
+    font-family: 'Heebo', sans-serif;
+    letter-spacing: 0.2px;
+    -webkit-text-stroke: 0;
+    line-height: 1.7;
+    font-weight: 400;
+}
+
+.a11y-statement-card h1,
+.a11y-statement-card h2 {
+    font-family: 'Heebo', sans-serif;
+    -webkit-text-stroke: 0;
+    letter-spacing: 0.2px;
+}
+
+.a11y-statement-card h1 {
+    font-size: 2rem;
+    margin-top: 0;
+    margin-bottom: 14px;
+}
+
+.a11y-statement-card h2 {
+    font-size: 1.25rem;
+    margin-top: 26px;
+    margin-bottom: 10px;
+    border-bottom: 1px solid #eee;
+    padding-bottom: 6px;
+}
+
+.a11y-statement-card ul {
+    padding-right: 22px;
+}
+
+.a11y-statement-card li {
+    margin-bottom: 8px;
+    font-size: 0.98rem;
+}
+
+.a11y-contact-box {
+    margin-top: 14px;
+    padding: 14px 18px;
+    background: #f8f9fa;
+    border: 1px solid #dee2e6;
+    border-right: 4px solid #1565c0;
+    border-radius: 8px;
+}
+
+.a11y-contact-box p {
+    margin: 6px 0;
+}
+
+/* =========================================
+   Accessibility Preference Modes
+   ========================================= */
+html.a11y-font-lg { font-size: 115%; }
+html.a11y-font-xl { font-size: 130%; }
+
+html.a11y-readable-font {
+    --font-serif: 'Heebo', sans-serif;
+    --font-sans: 'Heebo', sans-serif;
+}
+
+html.a11y-readable-font body,
+html.a11y-readable-font h1,
+html.a11y-readable-font h2,
+html.a11y-readable-font h3,
+html.a11y-readable-font h4,
+html.a11y-readable-font .serif-text,
+html.a11y-readable-font .category-card-title,
+html.a11y-readable-font .spine-text,
+html.a11y-readable-font .binder-label,
+html.a11y-readable-font .toc-item {
+    font-family: 'Heebo', sans-serif !important;
+    letter-spacing: 0.2px !important;
+    -webkit-text-stroke: 0 !important;
+}
+
+html.a11y-readable-font .category-card-title {
+    background: rgba(255, 255, 255, 0.92);
+    padding: 6px 10px;
+    border-radius: 6px;
+    font-size: 1.35rem;
+}
+
+/* High Contrast — Dark */
+html.a11y-contrast-dark body {
+    background-color: #000000 !important;
+    background-image: none !important;
+    color: #ffffff !important;
+}
+
+html.a11y-contrast-dark .top-nav,
+html.a11y-contrast-dark .mobile-bottom-nav,
+html.a11y-contrast-dark .recipe-card,
+html.a11y-contrast-dark #recipe-detail,
+html.a11y-contrast-dark #upload-section,
+html.a11y-contrast-dark #review-section,
+html.a11y-contrast-dark #edit-recipe-page,
+html.a11y-contrast-dark .binder-page,
+html.a11y-contrast-dark .auth-card,
+html.a11y-contrast-dark .profile-card,
+html.a11y-contrast-dark .a11y-statement-card,
+html.a11y-contrast-dark .review-request-card,
+html.a11y-contrast-dark .review-section-box,
+html.a11y-contrast-dark .visibility-selector-box,
+html.a11y-contrast-dark .visibility-option,
+html.a11y-contrast-dark .private-default-notice,
+html.a11y-contrast-dark table,
+html.a11y-contrast-dark th,
+html.a11y-contrast-dark td {
+    background-color: #0d0d0d !important;
+    background-image: none !important;
+    color: #ffffff !important;
+    border-color: #ffeb3b !important;
+}
+
+html.a11y-contrast-dark h1,
+html.a11y-contrast-dark h2,
+html.a11y-contrast-dark h3,
+html.a11y-contrast-dark a,
+html.a11y-contrast-dark .nav-item,
+html.a11y-contrast-dark .toc-item,
+html.a11y-contrast-dark .user-greeting {
+    color: #ffeb3b !important;
+    opacity: 1 !important;
+}
+
+html.a11y-contrast-dark input,
+html.a11y-contrast-dark textarea,
+html.a11y-contrast-dark select {
+    background-color: #000000 !important;
+    color: #ffffff !important;
+    border: 2px solid #ffffff !important;
+}
+
+html.a11y-contrast-dark a:focus-visible,
+html.a11y-contrast-dark button:focus-visible,
+html.a11y-contrast-dark input:focus-visible,
+html.a11y-contrast-dark textarea:focus-visible,
+html.a11y-contrast-dark select:focus-visible,
+html.a11y-contrast-dark [role="button"]:focus-visible,
+html.a11y-contrast-dark [tabindex="0"]:focus-visible {
+    outline: 3px solid #ffeb3b !important;
+}
+
+/* High Contrast — Light */
+html.a11y-contrast-light body,
+html.a11y-contrast-light .binder-page {
+    background-color: #ffffff !important;
+    background-image: none !important;
+    color: #000000 !important;
+}
+
+html.a11y-contrast-light .recipe-card,
+html.a11y-contrast-light #recipe-detail,
+html.a11y-contrast-light #upload-section,
+html.a11y-contrast-light #review-section,
+html.a11y-contrast-light #edit-recipe-page,
+html.a11y-contrast-light .binder-page,
+html.a11y-contrast-light .auth-card,
+html.a11y-contrast-light .profile-card,
+html.a11y-contrast-light input,
+html.a11y-contrast-light textarea,
+html.a11y-contrast-light select {
+    background-color: #ffffff !important;
+    color: #000000 !important;
+    border-color: #000000 !important;
+}
+
+/* Highlight Links & Interactive Controls */
+html.a11y-highlight-links a,
+html.a11y-highlight-links [role="button"] {
+    text-decoration: underline !important;
+    text-underline-offset: 3px;
+}
+
+html.a11y-highlight-links button,
+html.a11y-highlight-links [role="button"] {
+    box-shadow: 0 0 0 2px #1565c0 !important;
+}
+
+/* Stop Animations & Reduced Motion */
+@media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
+    }
+}
+
+html.a11y-reduce-motion *,
+html.a11y-reduce-motion *::before,
+html.a11y-reduce-motion *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
 }

@@ -28,21 +28,21 @@
             </div>
 
             <!-- Clean Segmented Tabs -->
-            <div class="auth-tabs" role="tablist">
-                <button type="button" class="auth-tab-btn active" data-auth-tab="login-panel" role="tab" aria-selected="true">התחברות</button>
-                <button type="button" class="auth-tab-btn" data-auth-tab="register-panel" role="tab" aria-selected="false">הרשמה</button>
+            <div class="auth-tabs" role="tablist" aria-label="התחברות או הרשמה">
+                <button type="button" id="tab-btn-login" class="auth-tab-btn active" data-auth-tab="login-panel" role="tab" aria-selected="true" aria-controls="login-panel">התחברות</button>
+                <button type="button" id="tab-btn-register" class="auth-tab-btn" data-auth-tab="register-panel" role="tab" aria-selected="false" aria-controls="register-panel">הרשמה</button>
             </div>
 
-            <div id="auth-feedback-banner" class="auth-feedback-banner"></div>
+            <div id="auth-feedback-banner" class="auth-feedback-banner" role="alert" aria-live="polite"></div>
 
             <!-- LOGIN PANEL -->
-            <div id="login-panel" class="auth-panel active">
+            <div id="login-panel" class="auth-panel active" role="tabpanel" aria-labelledby="tab-btn-login">
                 <form id="login-form" novalidate>
-                    <input type="text" id="login-identifier" placeholder="אימייל (או שם משתמש קיים)" autocomplete="username" required>
+                    <input type="text" id="login-identifier" aria-label="אימייל או שם משתמש" placeholder="אימייל (או שם משתמש קיים)" autocomplete="username" required>
                     <div class="password-input-wrap">
-                        <input type="password" id="login-password" placeholder="סיסמה" autocomplete="current-password" required>
+                        <input type="password" id="login-password" aria-label="סיסמה" placeholder="סיסמה" autocomplete="current-password" required>
                         <button type="button" class="pw-toggle-btn" data-toggle-pw="login-password" aria-label="הצג סיסמה">
-                            <span class="material-symbols-outlined" style="font-size:20px;">visibility</span>
+                            <span class="material-symbols-outlined" style="font-size:20px;" aria-hidden="true">visibility</span>
                         </button>
                     </div>
                     <button type="submit" id="login-submit-btn" style="margin-top: 14px; border-radius: 6px;">התחבר</button>
@@ -50,29 +50,29 @@
             </div>
 
             <!-- REGISTER PANEL -->
-            <div id="register-panel" class="auth-panel">
+            <div id="register-panel" class="auth-panel" role="tabpanel" aria-labelledby="tab-btn-register">
                 <form id="register-form" novalidate>
                     <div class="auth-name-grid">
-                        <input type="text" id="register-first-name" placeholder="שם פרטי *" autocomplete="given-name" maxlength="40" required>
-                        <input type="text" id="register-last-name" placeholder="שם משפחה *" autocomplete="family-name" maxlength="40" required>
+                        <input type="text" id="register-first-name" aria-label="שם פרטי" placeholder="שם פרטי *" autocomplete="given-name" maxlength="40" required>
+                        <input type="text" id="register-last-name" aria-label="שם משפחה" placeholder="שם משפחה *" autocomplete="family-name" maxlength="40" required>
                     </div>
 
-                    <input type="text" id="register-display-name" placeholder="שם המטבח לתצוגה (אופציונלי, למשל: המטבח של רחל)" maxlength="50">
+                    <input type="text" id="register-display-name" aria-label="שם המטבח לתצוגה (אופציונלי)" placeholder="שם המטבח לתצוגה (אופציונלי, למשל: המטבח של רחל)" maxlength="50">
                     <p class="auth-hint-text">יוצג על מתכונים שתעלה (אם יישאר ריק יוצג שמך המלא). האימייל שלך לעולם לא יוצג לציבור.</p>
 
-                    <input type="email" id="register-email" placeholder="כתובת אימייל *" autocomplete="email" maxlength="120" required>
+                    <input type="email" id="register-email" aria-label="כתובת אימייל" placeholder="כתובת אימייל *" autocomplete="email" maxlength="120" required>
 
                     <div class="password-input-wrap">
-                        <input type="password" id="register-password" placeholder="סיסמה (לפחות 8 תווים) *" autocomplete="new-password" required>
+                        <input type="password" id="register-password" aria-label="סיסמה (לפחות 8 תווים)" placeholder="סיסמה (לפחות 8 תווים) *" autocomplete="new-password" required>
                         <button type="button" class="pw-toggle-btn" data-toggle-pw="register-password" aria-label="הצג סיסמה">
-                            <span class="material-symbols-outlined" style="font-size:20px;">visibility</span>
+                            <span class="material-symbols-outlined" style="font-size:20px;" aria-hidden="true">visibility</span>
                         </button>
                     </div>
 
                     <div class="password-input-wrap">
-                        <input type="password" id="register-confirm-password" placeholder="אימות סיסמה *" autocomplete="new-password" required>
+                        <input type="password" id="register-confirm-password" aria-label="אימות סיסמה" placeholder="אימות סיסמה *" autocomplete="new-password" required>
                         <button type="button" class="pw-toggle-btn" data-toggle-pw="register-confirm-password" aria-label="הצג סיסמה">
-                            <span class="material-symbols-outlined" style="font-size:20px;">visibility</span>
+                            <span class="material-symbols-outlined" style="font-size:20px;" aria-hidden="true">visibility</span>
                         </button>
                     </div>
 

@@ -81,9 +81,10 @@ export function setupAuth() {
     const isAdmin = localStorage.getItem('is_admin') === 'true';
     const path = window.location.pathname;
     const isLoginPage = path.includes('login.html');
+    const isAccessibilityPage = path.includes('accessibility.html');
     const isSharedRecipeLink = path.includes('view-recipe.html') && window.location.search.includes('share=');
 
-    if (!token && !isLoginPage && !isSharedRecipeLink) {
+    if (!token && !isLoginPage && !isAccessibilityPage && !isSharedRecipeLink) {
         const nextUrl = encodeURIComponent(window.location.pathname + window.location.search);
         window.location.href = `/views/login.html?next=${nextUrl}`;
         return;
@@ -159,12 +160,15 @@ function showAuthFeedback(message, type = 'error') {
 
 function setupPasswordToggles() {
     document.querySelectorAll('[data-toggle-pw]').forEach(btn => {
+        btn.setAttribute('aria-pressed', 'false');
         btn.addEventListener('click', () => {
             const inputId = btn.getAttribute('data-toggle-pw');
             const input = document.getElementById(inputId);
             if (!input) return;
             const isHidden = input.type === 'password';
             input.type = isHidden ? 'text' : 'password';
+            btn.setAttribute('aria-label', isHidden ? 'הסתר סיסמה' : 'הצג סיסמה');
+            btn.setAttribute('aria-pressed', isHidden ? 'true' : 'false');
             const icon = btn.querySelector('.material-symbols-outlined');
             if (icon) icon.textContent = isHidden ? 'visibility_off' : 'visibility';
         });

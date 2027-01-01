@@ -61,6 +61,9 @@ function renderMagazineGrid() {
     
     RECIPE_CATEGORIES.forEach(category => {
         const card = document.createElement('div');
+        card.tabIndex = 0;
+        card.setAttribute('role', 'button');
+        card.setAttribute('aria-label', `קטגוריה: ${category}`);
         card.style.height = '200px';
         card.style.borderRadius = '4px';
         card.style.position = 'relative';
@@ -75,6 +78,8 @@ function renderMagazineGrid() {
         // Bottom layer (Image) - using <img> for native lazy loading
         const imageLayer = document.createElement('img');
         imageLayer.src = `../assets/categories/${safeCatName}.jpeg`;
+        imageLayer.alt = '';
+        imageLayer.setAttribute('aria-hidden', 'true');
         imageLayer.loading = 'lazy'; // crucial for performance
         imageLayer.style.position = 'absolute';
         imageLayer.style.top = '0';
@@ -113,6 +118,14 @@ function renderMagazineGrid() {
             coverLayer.style.transform = 'translateY(0)';
             card.style.boxShadow = '0 4px 6px rgba(0,0,0,0.1)';
         };
+        card.onfocus = () => {
+            coverLayer.style.transform = 'translateY(-66%)';
+            card.style.boxShadow = '0 8px 15px rgba(0,0,0,0.15)';
+        };
+        card.onblur = () => {
+            coverLayer.style.transform = 'translateY(0)';
+            card.style.boxShadow = '0 4px 6px rgba(0,0,0,0.1)';
+        };
         
         // Inner white lined box
         const innerBox = document.createElement('div');
@@ -136,6 +149,12 @@ function renderMagazineGrid() {
         card.appendChild(coverLayer);
         
         card.onclick = () => openCategoryView(category);
+        card.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                openCategoryView(category);
+            }
+        });
         
         magazineGrid.appendChild(card);
     });
@@ -171,7 +190,12 @@ async function openCategoryView(category, { pushHistory = true, restoreCategoryS
     
     const safeCatName = category.replace(/ /g, '-');
     document.getElementById('category-banner').style.backgroundImage = `url('../assets/categories/${safeCatName}.svg')`;
-    document.getElementById('selected-category-title').innerText = category;
+    const categoryTitleEl = document.getElementById('selected-category-title');
+    categoryTitleEl.innerText = category;
+    if (!restoreCategoryState) {
+        categoryTitleEl.setAttribute('tabindex', '-1');
+        categoryTitleEl.focus({ preventScroll: true });
+    }
 
     const listContainer = document.getElementById('filtered-recipes-list');
     if (recipesFetchPromise) {
@@ -349,7 +373,16 @@ export async function loadTop10Page() {
 
             const card = document.createElement('div');
             card.className = 'recipe-card';
+            card.tabIndex = 0;
+            card.setAttribute('role', 'button');
+            card.setAttribute('aria-label', `מקום ${index + 1}: ${recipe.title}, קטגוריה: ${recipe.category}, ${recipe.views || 0} צפיות`);
             card.onclick = () => goToRecipe(recipe.id);
+            card.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    goToRecipe(recipe.id);
+                }
+            });
             card.style.cursor = 'pointer'; 
             card.innerHTML = `
                 ${myBadgeHTML}
