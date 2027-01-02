@@ -248,6 +248,20 @@ def run_migrations(target_engine=engine):
                     {"k": flag_key, "en": 1 if default_enabled else 0, "d": desc_text, "now": now_iso},
                 )
 
+    # 4. Ensure Stage 1 performance indexes exist (idempotent & safe on existing DBs)
+    index_ddl = (
+        "CREATE INDEX IF NOT EXISTS idx_recipes_vis_created ON recipes (visibility, created_at)",
+        "CREATE INDEX IF NOT EXISTS idx_recipes_vis_views ON recipes (visibility, views)",
+        "CREATE INDEX IF NOT EXISTS idx_recipes_vis_cat ON recipes (visibility, category)",
+        "CREATE INDEX IF NOT EXISTS idx_recipes_owner ON recipes (owner_id)",
+        "CREATE INDEX IF NOT EXISTS idx_recipes_pub_req ON recipes (public_request_status)",
+        "CREATE INDEX IF NOT EXISTS idx_app_events_type_created ON app_events (event_type, created_at)",
+        "CREATE INDEX IF NOT EXISTS idx_recipe_reports_status ON recipe_reports (status, recipe_id)",
+    )
+    with target_engine.begin() as conn:
+        for ddl in index_ddl:
+            conn.execute(text(ddl))
+
 
 class Ingredient(Base):
     __tablename__ = "ingredients"

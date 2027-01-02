@@ -7,6 +7,7 @@ import json
 import logging
 from fastapi import FastAPI, Depends, UploadFile, File, HTTPException, status, Request, Query
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 from fastapi.security import OAuth2PasswordBearer
 from fastapi.staticfiles import StaticFiles
@@ -19,6 +20,7 @@ import jwt
 import os
 import re
 import secrets
+import threading
 import time
 import uuid
 from typing import List, Optional
@@ -72,6 +74,7 @@ app.add_middleware(
     allow_headers=["*"],
     expose_headers=["*"],  # Forces the phone to see all server responses
 )
+app.add_middleware(GZipMiddleware, minimum_size=1000)
 
 
 @app.middleware("http")
@@ -90,11 +93,14 @@ AUTH_RATE_WINDOW_SECONDS = 60
 MAX_AUTH_ATTEMPTS_PER_WINDOW = int(os.getenv("AUTH_RATE_LIMIT_PER_MIN", "20"))
 AUTH_RATE_BUCKETS: dict[str, deque] = defaultdict(deque)
 
-# --- Sliding-Window Per-User & Per-IP AI Scan Rate Limiter ---
+# --- Sliding-Window Per-User & Per-IP AI Scan Rate Limiter + Global Guardrails ---
 SCAN_MIN_WINDOW_SECONDS = 60
 SCAN_DAY_WINDOW_SECONDS = 24 * 60 * 60
 MAX_SCANS_PER_MIN = int(os.getenv("SCAN_RATE_LIMIT_PER_MIN", "10"))
 MAX_SCANS_PER_DAY = int(os.getenv("SCAN_RATE_LIMIT_PER_DAY", "50"))
+MAX_CONCURRENT_SCANS = max(1, int(os.getenv("MAX_CONCURRENT_SCANS", "4")))
+MAX_GLOBAL_SCANS_PER_DAY = max(1, int(os.getenv("MAX_GLOBAL_SCANS_PER_DAY", "500")))
+SCAN_SEMAPHORE = threading.BoundedSemaphore(MAX_CONCURRENT_SCANS)
 SCAN_MIN_BUCKETS: dict[str, deque] = defaultdict(deque)
 SCAN_DAY_BUCKETS: dict[str, deque] = defaultdict(deque)
 
@@ -1032,8 +1038,29 @@ def upload_and_scan(
             detail="שירות הסריקה ב-AI מושהה זמנית. ניתן להמשיך להזין מתכונים ידנית.",
         )
     check_scan_rate_limit(request, current_user.id)
-    record_app_event(db, "scan_started")
+
+    # Global daily AI scan safety cap to protect against unexpected API cost spikes
+    since_24h = datetime.utcnow() - timedelta(hours=24)
+    global_daily_scans = (
+        db.query(AppEvent)
+        .filter(AppEvent.event_type == "scan_started", AppEvent.created_at >= since_24h)
+        .count()
+    )
+    if global_daily_scans >= MAX_GLOBAL_SCANS_PER_DAY:
+        raise HTTPException(
+            status_code=503,
+            detail="שירות הסריקה ב-AI הגיע למכסה היומית של המערכת. ניתן להזין מתכונים ידנית ולנסות שוב מחר.",
+        )
+
+    acquired = SCAN_SEMAPHORE.acquire(timeout=2.0)
+    if not acquired:
+        raise HTTPException(
+            status_code=503,
+            detail="יש כרגע עומס רגעי בסורק ה-AI. אנא נסה שוב בעוד מספר שניות.",
+        )
+
     try:
+        record_app_event(db, "scan_started")
         image_bytes = file.file.read()
         if len(image_bytes) > 10 * 1024 * 1024:
             raise HTTPException(status_code=413, detail="הקובץ גדול מדי לסריקה")
@@ -1053,6 +1080,8 @@ def upload_and_scan(
             )
 
         raise HTTPException(status_code=500, detail="שגיאה פנימית בסריקה")
+    finally:
+        SCAN_SEMAPHORE.release()
 
 
 @app.post("/api/recipes")
@@ -1113,14 +1142,30 @@ def create_recipe(
 
 
 @app.get("/api/recipes", response_model=List[RecipeListResponse])
-def get_recipes(db: Session = Depends(get_db)):
-    recipes = (
+def get_recipes(
+    category: Optional[str] = Query(default=None),
+    q: Optional[str] = Query(default=None),
+    limit: Optional[int] = Query(default=None, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    db: Session = Depends(get_db),
+):
+    query = (
         db.query(Recipe)
         .options(defer(Recipe.image_url))
         .filter(Recipe.visibility == "public")
-        .order_by(desc(Recipe.created_at))
-        .all()
     )
+    if category and category.strip():
+        query = query.filter(Recipe.category == category.strip())
+    if q and q.strip():
+        query = query.filter(Recipe.title.ilike(f"%{q.strip()}%"))
+
+    query = query.order_by(desc(Recipe.created_at))
+    if offset > 0:
+        query = query.offset(offset)
+    if limit is not None:
+        query = query.limit(limit)
+
+    recipes = query.all()
     return [serialize_recipe_summary(r) for r in recipes]
 
 
@@ -2314,7 +2359,7 @@ async def unhandled_exception_handler(request: Request, exc: Exception):
 @app.get("/robots.txt", response_class=PlainTextResponse)
 def robots_txt(request: Request):
     base_url = str(request.base_url).rstrip("/")
-    return (
+    body = (
         "User-agent: *\n"
         "Allow: /\n"
         "Disallow: /api/\n"
@@ -2322,6 +2367,10 @@ def robots_txt(request: Request):
         "Disallow: /views/profile.html\n"
         "Disallow: /views/edit-recipe.html\n"
         f"Sitemap: {base_url}/sitemap.xml\n"
+    )
+    return PlainTextResponse(
+        content=body,
+        headers={"Cache-Control": "public, max-age=60, stale-while-revalidate=300"},
     )
 
 
@@ -2354,7 +2403,11 @@ def sitemap_xml(request: Request, db: Session = Depends(get_db)):
         + "\n".join(entries)
         + "\n</urlset>\n"
     )
-    return Response(content=xml_body, media_type="application/xml")
+    return Response(
+        content=xml_body,
+        media_type="application/xml",
+        headers={"Cache-Control": "public, max-age=60, stale-while-revalidate=300"},
+    )
 
 
 app.mount("/uploads", StaticFiles(directory=UPLOADS_DIR), name="uploads")

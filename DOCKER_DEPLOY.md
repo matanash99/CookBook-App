@@ -121,3 +121,21 @@ Then deploy to **Azure Container Apps**, **AWS App Runner / ECS**, or **Google C
 - **Multi-replica / serverless cloud** (e.g., Cloud Run / App Runner scaling to multiple instances):
   1. Provision a managed PostgreSQL database (Azure Database for PostgreSQL, AWS RDS, or Supabase) and set `COOKBOOK_DB_URL=postgresql://...` (add `psycopg2-binary` to `backend/requirements.txt` — `database.py` already handles non-SQLite URLs).
   2. Move dish photos (`/uploads/dishes/`) to object storage (Azure Blob Storage / AWS S3 / Cloudflare R2).
+
+---
+
+## 5. Stage 1 Operations Checklist (0 → ~500 Daily Users · \$0/mo)
+
+1. **Automated Nightly Backups (Windows Task Scheduler):**
+   - Create a Basic Task running daily at `03:00 AM`:
+     - **Program:** `powershell.exe`
+     - **Arguments:** `-ExecutionPolicy Bypass -File "C:\CookbookApp\CookBook-App\scripts\backup_prod.ps1"`
+   - Verified SQLite snapshots are stored in `C:\CookbookApp\CookBook-App\data\backups\` (keeps the last 30 days automatically).
+2. **Free Uptime Monitoring:**
+   - Sign up for **UptimeRobot** or **BetterStack** (free tier) and add an HTTP monitor for `https://matkonim.xyz/api/health` every 5 minutes so you get alerted immediately if your PC or tunnel goes offline.
+3. **Cloudflare Edge Caching:**
+   - In Cloudflare Dashboard → **Caching → Cache Rules**, add a rule matching URI Path starts with `/assets/` OR `/uploads/` → **Eligible for cache** (Respect Origin `Cache-Control`, which sends `max-age=2592000, immutable`).
+4. **Transactional Email & Error Alerts:**
+   - Set `RESEND_API_KEY` (free tier: 3,000 emails/month) in `backend/.env` so Password Reset emails deliver automatically.
+   - Set `SENTRY_DSN` (free tier) in `backend/.env` and add `sentry-sdk` when you want real-time crash notifications.
+
