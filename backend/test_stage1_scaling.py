@@ -132,13 +132,15 @@ def run_tests():
     assert page_res.json()[0]["id"] == all_res.json()[1]["id"]
     print("[PASS] 3. Optional server-side filtering & pagination on /api/recipes")
 
-    # --- Test 4: Cache-Control headers on /robots.txt and /sitemap.xml ---
+    # --- Test 4: Cache-Control headers on /robots.txt and /sitemap.xml + HEAD probes ---
     for path in ("/robots.txt", "/sitemap.xml"):
         res = client.get(path)
         assert res.status_code == 200
         cc = res.headers.get("cache-control", "")
         assert "public" in cc and "max-age=60" in cc, f"Unexpected Cache-Control on {path}: {cc}"
-    print("[PASS] 4. Edge Cache-Control headers on /robots.txt and /sitemap.xml")
+    assert client.head("/").status_code == 200
+    assert client.head("/api/health").status_code == 200
+    print("[PASS] 4. Edge Cache-Control headers on /robots.txt and /sitemap.xml + HEAD probes")
 
     # --- Test 5: Global daily AI scan budget cap ---
     db = database.SessionLocal()

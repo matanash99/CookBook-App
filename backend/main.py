@@ -586,7 +586,7 @@ def validate_and_clean_recipe_payload(recipe: RecipeCreate) -> tuple[str, str, l
     return title, category, cleaned_ingredients, cleaned_instructions
 
 
-@app.get("/api/health")
+@app.api_route("/api/health", methods=["GET", "HEAD"])
 def health_check(db: Session = Depends(get_db)):
     try:
         db.execute(text("SELECT 1"))
@@ -2178,7 +2178,7 @@ def _render_home_html(request: Request, db: Session) -> HTMLResponse:
     return HTMLResponse(content=html_content, headers={"Cache-Control": "no-cache"})
 
 
-@app.get("/")
+@app.api_route("/", methods=["GET", "HEAD"])
 def serve_root_home(request: Request, db: Session = Depends(get_db)):
     return _render_home_html(request, db)
 
