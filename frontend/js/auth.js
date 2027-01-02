@@ -1,5 +1,5 @@
 import { API_BASE } from './config.js';
-import { escapeHtml, setButtonLoading, showToast } from './utils.js';
+import { escapeHtml, setButtonLoading, showActionToast, showToast } from './utils.js';
 
 const EMAIL_PATTERN = /^[^@\s<>]+@[^@\s<>]+\.[^@\s<>]{2,}$/;
 
@@ -156,6 +156,29 @@ export function setupAuth() {
             logoutBtn.innerText = 'התחברות';
             logoutBtn.href = '/views/login.html';
         }
+
+        // Guard member-only nav links for guests with a bottom pill toast + Login CTA
+        document.querySelectorAll('.top-nav a[href], .mobile-bottom-nav a[href]').forEach((link) => {
+            const href = link.getAttribute('href') || '';
+            const isUpload = href.includes('upload.html');
+            const isMyRecipes = href.includes('my-recipes.html');
+            if (!isUpload && !isMyRecipes) return;
+
+            link.addEventListener('click', (e) => {
+                e.preventDefault();
+                const targetPath = isUpload ? '/views/upload.html' : '/views/my-recipes.html';
+                const msg = isUpload
+                    ? 'להעלאת מתכונים יש להתחבר לחשבון'
+                    : 'לצפייה במתכונים שלך יש להתחבר לחשבון';
+                showActionToast(msg, {
+                    actionText: 'התחברות',
+                    duration: 5000,
+                    onAction: () => {
+                        window.location.href = `/views/login.html?next=${encodeURIComponent(targetPath)}`;
+                    }
+                });
+            });
+        });
     }
 
     setupAuthForms();

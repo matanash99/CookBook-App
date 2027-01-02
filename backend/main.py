@@ -2156,7 +2156,7 @@ def serve_view_recipe_with_og_tags(
         html_content = f.read()
 
     base_url = str(request.base_url).rstrip("/")
-    og_title = "ספר המתכונים"
+    og_title = "מתכונים"
     og_desc = "שמור מתכונים משפחתיים, סרוק מחברות ושתף עם האהובים עליך"
     og_image = f"{base_url}/assets/icon_512.png"
     canonical_url = f"{base_url}/views/view-recipe.html?id={id}" if id is not None else f"{base_url}/views/view-recipe.html"
@@ -2181,7 +2181,7 @@ def serve_view_recipe_with_og_tags(
                 )
             )
             if is_public_or_valid_share:
-                og_title = f"{recipe.title} — ספר המתכונים"
+                og_title = f"{recipe.title} — מתכונים"
                 author_name = recipe.owner.public_name if recipe.owner else None
                 author = f" · מאת {author_name}" if author_name else ""
                 ing_preview = ", ".join(
@@ -2300,7 +2300,7 @@ async def unhandled_exception_handler(request: Request, exc: Exception):
         content=(
             '<!DOCTYPE html><html lang="he" dir="rtl"><head><meta charset="UTF-8">'
             '<meta name="viewport" content="width=device-width, initial-scale=1.0">'
-            '<title>שגיאת שרת — ספר המתכונים</title></head>'
+            '<title>שגיאת שרת — מתכונים</title></head>'
             '<body style="font-family:Heebo,sans-serif;text-align:center;padding:60px 20px;">'
             '<h1>אופס, אירעה שגיאה זמנית בשרת</h1>'
             '<p>אנא נסה לרענן את העמוד או לחזור לעמוד הראשי.</p>'

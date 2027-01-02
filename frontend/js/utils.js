@@ -104,6 +104,10 @@ export function showErrorToast(message, duration = 3800) {
 }
 
 export function showUndoToast(message, { undoText = 'בטל', duration = 5000, onUndo } = {}) {
+    return showActionToast(message, { actionText: undoText, duration, onAction: onUndo });
+}
+
+export function showActionToast(message, { actionText = 'אישור', duration = 5000, onAction } = {}) {
     clearActiveToastState(false);
     const toast = getOrCreateToastElement();
 
@@ -115,20 +119,20 @@ export function showUndoToast(message, { undoText = 'בטל', duration = 5000, o
     toast.innerHTML = `
         <span class="toast-confirm-msg">${escapeHtml(message)}</span>
         <span class="toast-confirm-actions">
-            <button type="button" class="toast-confirm-btn is-primary" data-toast-action="undo">${escapeHtml(undoText)}</button>
+            <button type="button" class="toast-confirm-btn is-primary" data-toast-action="primary">${escapeHtml(actionText)}</button>
         </span>
     `;
     toast.classList.add('visible');
 
     let done = false;
-    toast.querySelector('[data-toast-action="undo"]')?.addEventListener('click', (e) => {
+    toast.querySelector('[data-toast-action="primary"]')?.addEventListener('click', (e) => {
         e.stopPropagation();
         if (done) return;
         done = true;
         clearActiveToastState(false);
         toast.classList.remove('visible');
-        if (typeof onUndo === 'function') {
-            onUndo();
+        if (typeof onAction === 'function') {
+            onAction();
         }
     });
 
