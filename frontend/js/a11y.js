@@ -124,7 +124,8 @@ function setupSkipLinkAndLandmarks() {
     // Mark current active navigation link for screen readers
     const currentFile = (window.location.pathname.split('/').pop() || 'index.html').toLowerCase();
     document.querySelectorAll('.top-nav a[href], .mobile-bottom-nav a[href]').forEach(link => {
-        const href = (link.getAttribute('href') || '').split('?')[0].split('/').pop().toLowerCase();
+        const rawHref = (link.getAttribute('href') || '').split('?')[0];
+        const href = (rawHref === '/' ? 'index.html' : rawHref.split('/').pop()).toLowerCase();
         if (href && href === currentFile) {
             link.setAttribute('aria-current', 'page');
             if (link.classList.contains('nav-item')) {
@@ -349,7 +350,7 @@ function populateAccessibilityStatementContact() {
     if (!contactBox) return;
     contactBox.innerHTML = `
         <p><strong>רכז/אחראי נגישות באתר:</strong> ${escapeHtml(ACCESSIBILITY_CONTACT.name)}</p>
-        <p><strong>דוא"ל לפניות בנושא נגישות:</strong> <a href="mailto:${escapeHtml(ACCESSIBILITY_CONTACT.email)}">${escapeHtml(ACCESSIBILITY_CONTACT.email)}</a></p>
+        <p><strong>דוא"ל לפניות בנושא נגישות:</strong> ${escapeHtml(ACCESSIBILITY_CONTACT.email)}</p>
         <p><strong>תאריך עדכון ההצהרה:</strong> ${escapeHtml(ACCESSIBILITY_CONTACT.updatedDate)}</p>
     `;
 }

@@ -101,7 +101,7 @@ function renderMagazineGrid() {
         
         // Bottom layer (Image) - using <img> for native lazy loading
         const imageLayer = document.createElement('img');
-        imageLayer.src = `../assets/categories/${safeCatName}.jpeg`;
+        imageLayer.src = `/assets/categories/${safeCatName}.jpeg`;
         imageLayer.alt = '';
         imageLayer.setAttribute('aria-hidden', 'true');
         imageLayer.loading = 'lazy'; // crucial for performance
@@ -115,7 +115,7 @@ function renderMagazineGrid() {
         
         // Handle error gracefully if image doesn't exist yet
         imageLayer.onerror = () => {
-            imageLayer.src = '../assets/favicon.png'; // Fallback
+            imageLayer.src = '/assets/favicon.png'; // Fallback
             imageLayer.style.objectFit = 'contain';
         };
         card.appendChild(imageLayer);
@@ -127,7 +127,7 @@ function renderMagazineGrid() {
         coverLayer.style.left = '0';
         coverLayer.style.right = '0';
         coverLayer.style.bottom = '0';
-        coverLayer.style.backgroundImage = `url('../assets/categories/${safeCatName}.svg')`;
+        coverLayer.style.backgroundImage = `url('/assets/categories/${safeCatName}.svg')`;
         coverLayer.style.backgroundSize = 'cover';
         coverLayer.style.backgroundPosition = 'center';
         coverLayer.style.zIndex = '2';
@@ -213,7 +213,7 @@ async function openCategoryView(category, { pushHistory = true, restoreCategoryS
     }
     
     const safeCatName = category.replace(/ /g, '-');
-    document.getElementById('category-banner').style.backgroundImage = `url('../assets/categories/${safeCatName}.svg')`;
+    document.getElementById('category-banner').style.backgroundImage = `url('/assets/categories/${safeCatName}.svg')`;
     const categoryTitleEl = document.getElementById('selected-category-title');
     categoryTitleEl.innerText = category;
     if (!restoreCategoryState) {

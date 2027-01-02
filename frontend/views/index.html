@@ -5,19 +5,20 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, interactive-widget=resizes-content">
     <title>ספר המתכונים — מתכונים משפחתיים וקהילתיים</title>
     <meta name="description" content="ספר המתכונים — מאגר מתכונים משפחתיים וקהילתיים, סריקת מחברות מתכונים ב-AI ובניית ספר מתכונים אישי.">
+    <!-- CANONICAL_PLACEHOLDER -->
     <meta property="og:type" content="website">
     <meta property="og:title" content="ספר המתכונים">
     <meta property="og:description" content="שמור מתכונים משפחתיים, סרוק מחברות ושתף עם האהובים עליך">
     <meta property="og:image" content="/assets/icon_512.png">
-    <link rel="stylesheet" href="../style.css">
-    <link rel="preload" href="../assets/fonts/DanaYad.woff" as="font" type="font/woff" crossorigin="anonymous">
-    <link rel="stylesheet" href="../binder.css">
-    <link rel="manifest" href="../manifest.json">
+    <link rel="stylesheet" href="/style.css">
+    <link rel="preload" href="/assets/fonts/DanaYad.woff" as="font" type="font/woff" crossorigin="anonymous">
+    <link rel="stylesheet" href="/binder.css">
+    <link rel="manifest" href="/manifest.json">
     <meta name="theme-color" content="#2c3e50">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="default">
     <link rel="apple-touch-icon" href="/assets/icon_512.png">
-    <link rel="icon" type="image/png" href="../assets/favicon.png">
+    <link rel="icon" type="image/png" href="/assets/favicon.png">
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@24,400,0,0" />
 
 </head>
@@ -30,9 +31,9 @@
     <nav class="top-nav">
         <!-- Desktop links (hidden on mobile) -->
         <div class="desktop-links">
-            <a href="index.html">ראשי</a>
-            <a href="upload.html">העלאה</a>
-            <a href="my-recipes.html">המתכונים שלי</a>
+            <a href="/">ראשי</a>
+            <a href="/views/upload.html">העלאה</a>
+            <a href="/views/my-recipes.html">המתכונים שלי</a>
         </div>
 
         <!-- User controls (visible always, but only logout matters on mobile) -->
@@ -101,25 +102,23 @@
         <a href="/views/privacy.html" class="site-a11y-footer-link">מדיניות פרטיות</a>
         <span class="site-footer-sep" aria-hidden="true">·</span>
         <a href="/views/terms.html" class="site-a11y-footer-link">תנאי שימוש</a>
-        <span class="site-footer-sep" aria-hidden="true">·</span>
-        <a href="mailto:mataniwani1999@gmail.com" class="site-a11y-footer-link">צור קשר</a>
     </footer>
 
     <!-- ===============================
          MOBILE BOTTOM NAV (Only Mobile)
          =============================== -->
     <nav class="mobile-bottom-nav">
-        <a href="index.html" class="nav-item">
+        <a href="/" class="nav-item">
             <span class="material-symbols-outlined icon">home</span>
             <span>ראשי</span>
         </a>
 
-        <a href="upload.html" class="nav-item">
+        <a href="/views/upload.html" class="nav-item">
             <span class="material-symbols-outlined icon">upload</span>
             <span>העלאה</span>
         </a>
 
-        <a href="my-recipes.html" class="nav-item">
+        <a href="/views/my-recipes.html" class="nav-item">
             <span class="material-symbols-outlined icon">menu_book_2</span>
             <span>שלי</span>
         </a>
@@ -128,11 +127,11 @@
     <!-- ===============================
          JS
          =============================== -->
-    <script type="module" src="../js/main.js"></script>
+    <script type="module" src="/js/main.js"></script>
     <script>
         if ('serviceWorker' in navigator) {
             window.addEventListener('load', () => {
-                navigator.serviceWorker.register('../sw.js')
+                navigator.serviceWorker.register('/sw.js')
                     .then(reg => console.log('Service Worker registered!'))
                     .catch(err => console.log('Service Worker failed', err));
             });

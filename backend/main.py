@@ -2087,10 +2087,14 @@ VIEW_RECIPE_PAGE = os.path.join(FRONTEND_DIR, "views", "view-recipe.html")
 STATIC_ASSET_EXTS = (".js", ".css", ".png", ".jpg", ".jpeg", ".svg", ".webp", ".woff", ".woff2", ".otf", ".eot", ".ico", ".json")
 
 
-@app.get("/views/index.html")
-def serve_index_with_public_recipes(db: Session = Depends(get_db)):
+def _render_home_html(request: Request, db: Session) -> HTMLResponse:
     with open(INDEX_PAGE, "r", encoding="utf-8") as f:
         html_content = f.read()
+
+    base_url = str(request.base_url).rstrip("/")
+    canonical_tag = f'<link rel="canonical" href="{html_lib.escape(base_url, quote=True)}/">'
+    if "<!-- CANONICAL_PLACEHOLDER -->" in html_content:
+        html_content = html_content.replace("<!-- CANONICAL_PLACEHOLDER -->", canonical_tag, 1)
 
     public_recipes = (
         db.query(Recipe)
@@ -2129,6 +2133,18 @@ def serve_index_with_public_recipes(db: Session = Depends(get_db)):
     return HTMLResponse(content=html_content, headers={"Cache-Control": "no-cache"})
 
 
+@app.get("/")
+def serve_root_home(request: Request, db: Session = Depends(get_db)):
+    return _render_home_html(request, db)
+
+
+@app.get("/views/index.html")
+def redirect_legacy_index(request: Request):
+    query = request.url.query
+    target = f"/?{query}" if query else "/"
+    return RedirectResponse(url=target, status_code=301)
+
+
 @app.get("/views/view-recipe.html")
 def serve_view_recipe_with_og_tags(
     request: Request,
@@ -2143,7 +2159,14 @@ def serve_view_recipe_with_og_tags(
     og_title = "ספר המתכונים"
     og_desc = "שמור מתכונים משפחתיים, סרוק מחברות ושתף עם האהובים עליך"
     og_image = f"{base_url}/assets/icon_512.png"
+    canonical_url = f"{base_url}/views/view-recipe.html?id={id}" if id is not None else f"{base_url}/views/view-recipe.html"
     json_ld_block = ""
+
+    ssr_title = ""
+    ssr_category = ""
+    ssr_image_tag = '<img id="view-recipe-image" style="display: none; width: 100%; height: 400px; object-fit: cover; border-radius: 2px; margin-bottom: 40px; box-shadow: 0 4px 12px rgba(0,0,0,0.08);" alt="תמונת המנה">'
+    ssr_ingredients = '<li style="list-style:none;"><div class="skeleton-line medium"></div></li>'
+    ssr_instructions = '<li style="list-style:none;"><div class="skeleton-line"></div></li>'
 
     if id is not None:
         recipe = db.query(Recipe).filter(Recipe.id == id).first()
@@ -2161,7 +2184,13 @@ def serve_view_recipe_with_og_tags(
                 og_title = f"{recipe.title} — ספר המתכונים"
                 author_name = recipe.owner.public_name if recipe.owner else None
                 author = f" · מאת {author_name}" if author_name else ""
-                og_desc = f"קטגוריה: {recipe.category}{author}"
+                ing_preview = ", ".join(
+                    (i.item or "").strip() for i in recipe.ingredients[:4] if (i.item or "").strip()
+                )
+                og_desc = (
+                    f"מתכון {recipe.title} ({recipe.category}{author})"
+                    + (f" — מצרכים: {ing_preview}" if ing_preview else "")
+                )
                 if recipe.image_url:
                     if recipe.image_url.startswith(("http://", "https://")):
                         og_image = recipe.image_url
@@ -2187,13 +2216,34 @@ def serve_view_recipe_with_og_tags(
                     safe_ld = json.dumps(ld_obj, ensure_ascii=False).replace("</", "<\\/")
                     json_ld_block = f'\n    <script type="application/ld+json">{safe_ld}</script>'
 
+                    ssr_title = html_lib.escape(recipe.title or "")
+                    ssr_category = html_lib.escape(f"{recipe.category}{author}")
+                    if recipe.image_url and recipe.image_url.startswith(("http://", "https://", "/uploads/", "/assets/")):
+                        safe_src = html_lib.escape(recipe.image_url, quote=True)
+                        ssr_image_tag = (
+                            f'<img id="view-recipe-image" src="{safe_src}" '
+                            f'style="display: block; width: 100%; height: 400px; object-fit: cover; border-radius: 2px; margin-bottom: 40px; box-shadow: 0 4px 12px rgba(0,0,0,0.08);" '
+                            f'alt="{html_lib.escape(recipe.title or "תמונת המנה", quote=True)}">'
+                        )
+                    ssr_ingredients = "\n                ".join(
+                        f"<li>{html_lib.escape(f'{i.amount} {i.item}'.strip())}</li>"
+                        for i in recipe.ingredients
+                    ) or "<li>אין מצרכים רשומים</li>"
+                    ssr_instructions = "\n                ".join(
+                        f"<li>{html_lib.escape(inst.instruction_text or '')}</li>"
+                        for inst in ordered_inst
+                    ) or "<li>אין הוראות הכנה רשומות</li>"
+
     safe_title = html_lib.escape(og_title, quote=True)
     safe_desc = html_lib.escape(og_desc, quote=True)
     safe_img = html_lib.escape(og_image, quote=True)
     safe_url = html_lib.escape(str(request.url), quote=True)
+    safe_canonical = html_lib.escape(canonical_url, quote=True)
 
     og_block = (
-        f'<meta property="og:type" content="article">\n'
+        f'<meta name="description" content="{safe_desc}">\n'
+        f'    <link rel="canonical" href="{safe_canonical}">\n'
+        f'    <meta property="og:type" content="article">\n'
         f'    <meta property="og:title" content="{safe_title}">\n'
         f'    <meta property="og:description" content="{safe_desc}">\n'
         f'    <meta property="og:image" content="{safe_img}">\n'
@@ -2210,6 +2260,12 @@ def serve_view_recipe_with_og_tags(
         html_content = html_content.replace("<!-- OG_META_PLACEHOLDER -->", og_block, 1)
     else:
         html_content = html_content.replace("</head>", f"    {og_block}\n</head>", 1)
+
+    html_content = html_content.replace("<!-- SSR_RECIPE_TITLE -->", ssr_title, 1)
+    html_content = html_content.replace("<!-- SSR_RECIPE_CATEGORY -->", ssr_category, 1)
+    html_content = html_content.replace("<!-- SSR_RECIPE_IMAGE -->", ssr_image_tag, 1)
+    html_content = html_content.replace("<!-- SSR_RECIPE_INGREDIENTS -->", ssr_ingredients, 1)
+    html_content = html_content.replace("<!-- SSR_RECIPE_INSTRUCTIONS -->", ssr_instructions, 1)
 
     return HTMLResponse(content=html_content, headers={"Cache-Control": "no-cache"})
 
@@ -2273,7 +2329,7 @@ def robots_txt(request: Request):
 def sitemap_xml(request: Request, db: Session = Depends(get_db)):
     base_url = str(request.base_url).rstrip("/")
     static_urls = [
-        f"{base_url}/views/index.html",
+        f"{base_url}/",
         f"{base_url}/views/accessibility.html",
         f"{base_url}/views/privacy.html",
         f"{base_url}/views/terms.html",
@@ -2299,11 +2355,6 @@ def sitemap_xml(request: Request, db: Session = Depends(get_db)):
         + "\n</urlset>\n"
     )
     return Response(content=xml_body, media_type="application/xml")
-
-
-@app.get("/")
-def root_redirect():
-    return RedirectResponse(url="/views/index.html", status_code=301)
 
 
 app.mount("/uploads", StaticFiles(directory=UPLOADS_DIR), name="uploads")

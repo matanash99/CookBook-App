@@ -23,49 +23,55 @@
     <nav class="top-nav">
         <!-- Desktop links (hidden on mobile) -->
         <div class="desktop-links">
-            <a href="index.html">ראשי</a>
+            <a href="/">ראשי</a>
             <a href="upload.html">העלאה</a>
             <a href="my-recipes.html">המתכונים שלי</a>
         </div>
 
         <!-- User controls (visible always, but only logout matters on mobile) -->
         <div class="user-controls">
-            <span class="user-greeting">שלום משתמש</span>
-            <a href="#" class="logout-btn">התנתק</a>
+            <span class="user-greeting" style="display: none;"></span>
+            <a href="/views/login.html" class="logout-btn">התחברות</a>
         </div>
     </nav>
 
 
     <main>
         <div id="recipe-detail">
-            <h1 id="view-title" class="serif-text">טוען...</h1>
-            <p id="view-category" style="margin-bottom: 14px;">טוען...</p>
+            <h1 id="view-title" class="serif-text"><!-- SSR_RECIPE_TITLE --></h1>
+            <p id="view-category" style="margin-bottom: 14px;"><!-- SSR_RECIPE_CATEGORY --></p>
             <div id="view-meta-row" class="recipe-meta-row"></div>
             <div id="view-review-note-banner" class="review-rejection-banner" style="display: none;"></div>
             <div id="view-lineage-banner" class="lineage-banner"></div>
             
-            <img id="view-recipe-image" style="display: none; width: 100%; height: 400px; object-fit: cover; border-radius: 2px; margin-bottom: 40px; box-shadow: 0 4px 12px rgba(0,0,0,0.08);" alt="תמונת המנה">
+            <!-- SSR_RECIPE_IMAGE -->
 
             <h3>מצרכים:</h3>
             <ul id="view-ingredients">
-                <li style="list-style:none;"><div class="skeleton-line medium"></div></li>
-                <li style="list-style:none;"><div class="skeleton-line short"></div></li>
+                <!-- SSR_RECIPE_INGREDIENTS -->
             </ul>
 
             <h3>הוראות הכנה:</h3>
             <ol id="view-instructions">
-                <li style="list-style:none;"><div class="skeleton-line"></div></li>
-                <li style="list-style:none;"><div class="skeleton-line medium"></div></li>
+                <!-- SSR_RECIPE_INSTRUCTIONS -->
             </ol>
 
             <div id="action-buttons" style="display: flex; gap: 10px; margin-top: 30px; flex-wrap: wrap;"></div>
         </div>
     </main>
+
+    <footer class="site-a11y-footer" role="contentinfo">
+        <a href="/views/accessibility.html" class="site-a11y-footer-link">הצהרת נגישות</a>
+        <span class="site-footer-sep" aria-hidden="true">·</span>
+        <a href="/views/privacy.html" class="site-a11y-footer-link">מדיניות פרטיות</a>
+        <span class="site-footer-sep" aria-hidden="true">·</span>
+        <a href="/views/terms.html" class="site-a11y-footer-link">תנאי שימוש</a>
+    </footer>
     <!-- ===============================
          MOBILE BOTTOM NAV (Only Mobile)
          =============================== -->
     <nav class="mobile-bottom-nav">
-        <a href="index.html" class="nav-item">
+        <a href="/" class="nav-item">
             <span class="material-symbols-outlined icon">home</span>
             <span>ראשי</span>
         </a>

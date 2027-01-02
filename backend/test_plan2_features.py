@@ -314,40 +314,51 @@ def run_tests():
 
     sitemap_res = client.get("/sitemap.xml")
     assert sitemap_res.status_code == 200
+    assert "<loc>http://testserver/</loc>" in sitemap_res.text
+    assert "/views/index.html</loc>" not in sitemap_res.text
     assert f"view-recipe.html?id={bob_pub_id}" in sitemap_res.text
     assert f"view-recipe.html?id={pub_recipe_id}" not in sitemap_res.text  # private recipe excluded
 
-    # Public recipe HTML includes schema.org/Recipe JSON-LD
+    # Public recipe HTML includes schema.org/Recipe JSON-LD, meta description, canonical, AND SSR body
     pub_html = client.get(f"/views/view-recipe.html?id={bob_pub_id}")
     assert pub_html.status_code == 200
     assert 'application/ld+json' in pub_html.text
     assert '"@type": "Recipe"' in pub_html.text
+    assert '<meta name="description"' in pub_html.text
+    assert f'<link rel="canonical" href="http://testserver/views/view-recipe.html?id={bob_pub_id}">' in pub_html.text
     assert "חומוס ביתי של בוב" in pub_html.text
+    assert "גרגירי חומוס" in pub_html.text
+    assert "להשרות לילה" in pub_html.text
+    assert "טוען..." not in pub_html.text
+    assert "שלום משתמש" not in pub_html.text
+    assert '<footer class="site-a11y-footer"' in pub_html.text
 
-    # Private recipe HTML must NOT leak title or JSON-LD
+    # Private recipe HTML must NOT leak title, ingredients, instructions, or JSON-LD
     priv_html = client.get(f"/views/view-recipe.html?id={pub_recipe_id}")
     assert priv_html.status_code == 200
     assert 'application/ld+json' not in priv_html.text
     assert "שקשוקה חריפה של אליס" not in priv_html.text
-    print("[PASS] 5. SEO (robots.txt, sitemap.xml) & privacy-safe JSON-LD")
+    assert "עגבניות" not in priv_html.text
+    print("[PASS] 5. SEO (robots.txt, sitemap.xml), SSR public recipe body & privacy-safe JSON-LD")
 
-    # --- Test 6: Homepage SSR public recipes, zero placeholders, static legal footer, 301 root ---
-    root_res = client.get("/", follow_redirects=False)
-    assert root_res.status_code == 301
-    assert root_res.headers["location"].endswith("/views/index.html")
+    # --- Test 6: Canonical root / home SSR, 301 from /views/index.html, zero placeholders, static footer ---
+    legacy_idx = client.get("/views/index.html", follow_redirects=False)
+    assert legacy_idx.status_code == 301
+    assert legacy_idx.headers["location"] == "/"
 
-    index_html = client.get("/views/index.html")
-    assert index_html.status_code == 200
+    root_html = client.get("/")
+    assert root_html.status_code == 200
+    assert '<link rel="canonical" href="http://testserver/">' in root_html.text
     for forbidden in ("שלום משתמש", "טוען מתכונים...", "שם קטגוריה"):
-        assert forbidden not in index_html.text, f"Found placeholder in static index.html: {forbidden}"
-    assert "חומוס ביתי של בוב" in index_html.text
-    assert "שקשוקה חריפה של אליס" not in index_html.text  # private recipe must not appear
-    assert '<footer class="site-a11y-footer"' in index_html.text
-    assert "/views/privacy.html" in index_html.text
-    assert "/views/terms.html" in index_html.text
-    assert "/views/accessibility.html" in index_html.text
-    assert "mailto:mataniwani1999@gmail.com" in index_html.text
-    print("[PASS] 6. Homepage SSR public recipes, zero placeholders & static legal footer")
+        assert forbidden not in root_html.text, f"Found placeholder in static home HTML: {forbidden}"
+    assert "חומוס ביתי של בוב" in root_html.text
+    assert "שקשוקה חריפה של אליס" not in root_html.text  # private recipe must not appear
+    assert '<footer class="site-a11y-footer"' in root_html.text
+    assert "/views/privacy.html" in root_html.text
+    assert "/views/terms.html" in root_html.text
+    assert "/views/accessibility.html" in root_html.text
+    assert "mailto:" not in root_html.text
+    print("[PASS] 6. Canonical / home SSR, 301 from /views/index.html, zero placeholders & static legal footer")
 
     print("\nAll Plan 2 feature tests passed!")
 
